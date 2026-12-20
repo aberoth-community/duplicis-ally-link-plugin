@@ -17,7 +17,7 @@
     {
       name: 'Map',
       found: plugin.found.map,
-      shares: 'position, sightings, pings and detect readings',
+      shares: 'position, sightings, pings, detect readings and deaths',
     },
     { name: 'Numeric HP', found: plugin.found.hp, shares: 'HP' },
     { name: 'Auto Marker', found: plugin.found.autoMarker, shares: 'boss kills' },

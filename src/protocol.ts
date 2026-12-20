@@ -92,6 +92,14 @@ export interface PingSection {
   readonly y: number
 }
 
+/** Where the sender's character died, from their dot when "You die." was shown. */
+export interface DeathSection {
+  readonly area: string
+  readonly realm?: Realm
+  readonly x: number
+  readonly y: number
+}
+
 export interface DetectSection {
   readonly area: string
   readonly realm?: Realm
@@ -164,6 +172,7 @@ export interface Message {
   readonly hp?: HpSection | null
   readonly pings?: readonly PingSection[]
   readonly detects?: readonly DetectSection[]
+  readonly deaths?: readonly DeathSection[]
   readonly kills?: readonly KillSection[]
   readonly chat?: readonly ChatSection[]
   readonly alerts?: readonly AlertSection[]
@@ -300,6 +309,11 @@ export function parsePing(value: unknown): PingSection | undefined {
     : undefined
 }
 
+export function parseDeath(value: unknown): DeathSection | undefined {
+  const ping = parsePing(value)
+  return ping && defined({ area: ping.area, realm: ping.realm, x: ping.x, y: ping.y })
+}
+
 export function parseDetect(value: unknown): DetectSection | undefined {
   const data = record(value)
   const area = text(data?.area, limits.area)
@@ -403,6 +417,7 @@ export function parseMessage(value: unknown): Message | undefined {
     hp: section(data.hp, parseHp),
     pings: events(data.pings, parsePing),
     detects: events(data.detects, parseDetect),
+    deaths: events(data.deaths, parseDeath),
     kills: events(data.kills, parseKill),
     chat: events(data.chat, parseChat),
     alerts: events(data.alerts, parseAlert),

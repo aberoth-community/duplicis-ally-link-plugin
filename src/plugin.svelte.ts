@@ -1,7 +1,7 @@
 import { client, GameConstants, Plugin } from '@duplicis/core'
 import type { Duplicis } from '@duplicis/types'
 import { AccountOutbox, chunks, type SharedAccount } from './accounts'
-import { alertText, nameList, ownAlertText } from './alerts'
+import { alertText, deathText, nameList, ownAlertText } from './alerts'
 import {
   bindings,
   defaultAlertKey,
@@ -25,6 +25,7 @@ import {
   readRealm,
   sameSection,
   type AlertSection,
+  type DeathSection,
   type HpSection,
   type KillSection,
   type Message,
@@ -97,6 +98,7 @@ const flagKeys = [
   'shareSightings',
   'sharePings',
   'shareDetections',
+  'shareDeaths',
   'shareHp',
   'shareKills',
   'shareAccounts',
@@ -105,6 +107,7 @@ const flagKeys = [
   'showSightings',
   'showPings',
   'showDetections',
+  'showDeaths',
   'showHp',
   'hpAbove',
   'hpShareLine',
@@ -149,6 +152,7 @@ export class AllyLinkPlugin extends Plugin {
     shareSightings: true,
     sharePings: true,
     shareDetections: true,
+    shareDeaths: true,
     shareHp: true,
     shareKills: true,
     shareAccounts: true,
@@ -157,6 +161,7 @@ export class AllyLinkPlugin extends Plugin {
     showSightings: true,
     showPings: true,
     showDetections: true,
+    showDeaths: true,
     showHp: true,
     hpAbove: true,
     hpShareLine: true,
@@ -332,6 +337,19 @@ export class AllyLinkPlugin extends Plugin {
         })
       })
       if (detections) utils.own(detections)
+      const deaths = map.observeMapDeaths?.((death) => {
+        if (!this.flags.shareDeaths) return
+        const realm = readRealm(death.realm) ?? this.ownRealm
+        const section: DeathSection = {
+          area: death.area,
+          ...(realm ? { realm } : {}),
+          x: round(death.point.x),
+          y: round(death.point.y),
+        }
+        // Map names the character who died, before the session the game ends takes the name.
+        this.send({ deaths: [section] }, death.name)
+      })
+      if (deaths) utils.own(deaths)
     }
     if (hp) utils.own(hp.subscribeToHP((value) => (this.localHp = value)))
     if (champions)
@@ -625,7 +643,7 @@ export class AllyLinkPlugin extends Plugin {
   }
 
   /** Seal and send a message, in order. Nothing is queued while disconnected. */
-  private send(sections: Sendable) {
+  private send(sections: Sendable, name = this.characterName) {
     const connection = this.connection
     const keys = this.keys
     if (!connection?.connected || !keys) return
@@ -633,7 +651,7 @@ export class AllyLinkPlugin extends Plugin {
       v: protocolVersion,
       from: this.peerId,
       seq: ++this.seq,
-      name: this.characterName || undefined,
+      name: name || undefined,
       ...sections,
     }
     this.outgoing = this.outgoing
@@ -692,6 +710,7 @@ export class AllyLinkPlugin extends Plugin {
         if (this.drawable(detect.area, detect.realm))
           map?.addMapDetection?.({ ...detect, by: name })
     for (const alert of message.alerts ?? []) this.allyAlert(peer, alert)
+    if (this.flags.showDeaths) for (const death of message.deaths ?? []) this.allyDied(peer, death)
     for (const ack of message.acks ?? [])
       if (ack.to === this.peerId) this.acknowledged(name, ack.id)
     for (const kill of message.kills ?? []) this.killNoticed(name, kill, now)
@@ -964,6 +983,29 @@ export class AllyLinkPlugin extends Plugin {
     })
   }
 
+  /** Tell of an ally's death, with View, and mark where it was on Map. */
+  private allyDied(peer: Peer, death: DeathSection) {
+    const name = peer.name || 'An ally'
+    const map = this.providers.map
+    // Data without a realm cannot be told apart from another realm's, so it is not drawn.
+    if (peer.name && this.drawable(death.area, death.realm))
+      map?.addMapDeath?.({
+        area: death.area,
+        point: { x: death.x, y: death.y },
+        name: peer.name,
+        realm: death.realm,
+      })
+    const view = map?.previewMapArea
+      ? { label: 'View', onClick: () => map.previewMapArea?.(death.area, death.realm) }
+      : undefined
+    client.sidebar.toast({
+      type: 'error',
+      title: deathText(name, death),
+      duration: this.alertSeconds * 1000,
+      ...(view ? { action: view, meta: { actions: [view] } } : {}),
+    })
+  }
+
   private dropAllyAlert(key: string) {
     const shown = this.allyAlerts.get(key)
     if (!shown) return
@@ -991,7 +1033,7 @@ export const i18n = AllyLinkPlugin.translations({
   en: {
     display_name: 'Ally Link',
     description:
-      'Share your map, pings, detect readings, HP, boss kills and ally list with your alliance.',
+      'Share your map, pings, detect readings, deaths, HP, boss kills and ally list with your alliance.',
   },
   es: {
     display_name: 'Ally Link',

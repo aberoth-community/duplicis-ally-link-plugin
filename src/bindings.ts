@@ -77,6 +77,13 @@ export function bindings(plugin: Duplicis.Plugin) {
         'Send where your detect creature scrolls place what they envision. Each reading includes where you stood.',
       ),
     }),
+    shareDeaths: plugin.config('share_deaths', 'bool', {
+      default: true,
+      i18n: en(
+        'Alert allies when you die',
+        'Send your character’s name and where you died, as Map placed it. Nothing is sent when Map does not know your area and position.',
+      ),
+    }),
     shareHp: plugin.config('share_hp', 'bool', {
       default: true,
       i18n: en('Share your HP', 'Send your health as Numeric HP reads it.'),
@@ -121,6 +128,13 @@ export function bindings(plugin: Duplicis.Plugin) {
       i18n: en(
         'Show allies’ detect readings',
         'Shade allies’ detect creature readings, as Map’s detect settings shade them.',
+      ),
+    }),
+    showDeaths: plugin.config('show_ally_deaths', 'bool', {
+      default: true,
+      i18n: en(
+        'Show allies’ deaths',
+        'Alert you when an ally dies, with where, and mark the spot on Map’s views until you remove it. Click the marker and press Delete or Backspace to remove it.',
       ),
     }),
     showHp: plugin.config('show_ally_hp', 'bool', {
@@ -170,7 +184,7 @@ export function bindings(plugin: Duplicis.Plugin) {
       max: maxAlertSeconds,
       i18n: en(
         'Show allies’ alerts for (seconds)',
-        'How long an ally’s under attack alert stays on screen, unless you acknowledge or close it.',
+        'How long an ally’s under attack or death alert stays on screen, unless you acknowledge or close it.',
       ),
     }),
     chatIndicator: plugin.config('ally_chat_indicator', 'bool', {

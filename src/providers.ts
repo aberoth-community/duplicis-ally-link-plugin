@@ -56,7 +56,13 @@ export interface MapProvider {
       realm?: Realm
     }) => void,
   ): Unsubscribe
+  /** Older versions of Map lack it. */
+  observeMapDeaths?(
+    listener: (death: { area: string; point: Point; name: string; realm?: Realm }) => void,
+  ): Unsubscribe
   addMapPing?(ping: { area: string; point: Point; name: string; realm?: Realm }): boolean
+  /** Older versions of Map lack it. */
+  addMapDeath?(death: { area: string; point: Point; name: string; realm?: Realm }): boolean
   addMapDetection?(detection: {
     area: string
     origin: Point

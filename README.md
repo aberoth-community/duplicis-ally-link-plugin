@@ -12,6 +12,7 @@ What it can share:
 | What you see             | Map         | The mobs, NPCs and players on your screen, on their maps. |
 | Map pings                | Map         | Your pings on their maps.                                 |
 | Detect creature readings | Map         | Your readings shaded on their maps.                       |
+| Your deaths              | Map         | An alert with where you died, and a marker there.         |
 | Your HP                  | Numeric HP  | Your HP by your name on their game screens.               |
 | Boss kills               | Auto Marker | A notice when you mark a boss killed.                     |
 | Your ally and enemy list | Champions   | Your list merged into theirs.                             |
@@ -113,6 +114,16 @@ Press the key again while your alert is running, for as long as your own **Show 
 for** time, to cancel it if you pressed it by mistake: allies' toasts close and they are told
 you cancelled it. The Ally Link sidebar also has a button to send or cancel an alert.
 
+## Deaths
+
+When your character dies, allies get a toast such as "Tester died in Wolf Cave on the white
+realm.", with **View** to open Map on that area, and a skull marks the spot on their maps. It is
+sent only when Map knows your area and position when "You die." is shown. The toast stays for
+**Show allies' alerts for**. Each ally keeps one marker per ally, the latest death, until they
+click it and press Delete or Backspace, or Map stops. Like other map data, the marker is drawn
+only on maps showing the realm the ally died on. Turn off **Alert allies when you die** to stop
+sending deaths, or **Show allies' deaths** to stop receiving them.
+
 ## Alliance chat
 
 While Ally Link is on, the chat window has an **Alliance** tab. What you type there goes only to
@@ -133,7 +144,7 @@ to receive messages without the mark. Messages are kept for the session only, up
   Cloudflare account, could read that room. Nobody else can.
 - Anyone with the relay address, room name and passcode can join and read everything shared.
   Rooms should have long passcodes, changed when members leave.
-- Sharing what you see, or a detect reading, also tells allies where you are.
+- Sharing what you see, a detect reading or a death also tells allies where you are.
 
 ## Settings
 
@@ -148,6 +159,7 @@ to receive messages without the mark. Messages are kept for the session only, up
 | Share what you see                 | On      | Includes name tag IDs.                                            |
 | Share your map pings               | On      |                                                                   |
 | Share detect creature readings     | On      |                                                                   |
+| Alert allies when you die          | On      | Needs Map to know your area and position.                         |
 | Share your HP                      | On      | Needs Numeric HP.                                                 |
 | Share boss kills                   | On      | Needs Auto Marker.                                                |
 | Share your ally and enemy list     | On      | Needs Champions.                                                  |
@@ -156,10 +168,11 @@ to receive messages without the mark. Messages are kept for the session only, up
 | Show what allies see               | On      | Follows Map's nearby settings.                                    |
 | Show allies' pings                 | On      | Follows Map's ping settings.                                      |
 | Show allies' detect readings       | On      | Follows Map's detect settings.                                    |
+| Show allies' deaths                | On      | A toast and a map marker you can remove.                          |
 | Show allies' HP                    | On      | With above/inline, shared line, alignment and colour.             |
 | Notify of allies' boss kills       | Toast   |                                                                   |
 | Under attack key                   | F8      | Press again to cancel the alert.                                  |
-| Show allies' alerts for (seconds)  | 60      | 5–600. Also how long your own alert can be cancelled.             |
+| Show allies' alerts for (seconds)  | 60      | 5–600. Also death alerts, and how long yours can be cancelled.    |
 | Mark new alliance messages         | On      | A ! on the chat window's icon until you read them.                |
 | Merge allies' ally and enemy lists | On      |                                                                   |
 
