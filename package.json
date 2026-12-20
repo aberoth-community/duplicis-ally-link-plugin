@@ -1,0 +1,45 @@
+{
+  "name": "@duplicis/plugin-ally-link",
+  "version": "1.0.0",
+  "description": "Share your map, pings, detect readings, HP, boss kills and ally list with your alliance.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aberoth-community/duplicis-ally-link-plugin.git"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "duplicis": {
+    "displayName": "Ally Link"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "packageManager": "pnpm@11.15.1",
+  "scripts": {
+    "build": "vite build",
+    "lint:tsc": "tsc --noEmit",
+    "lint:svelte": "svelte-check --tsconfig ./tsconfig.json",
+    "prepack": "pnpm build",
+    "fake-ally": "node --experimental-transform-types --no-warnings scripts/fake-ally.ts"
+  },
+  "devDependencies": {
+    "@duplicis/i18n": "github:aberoth-community/duplicis-i18n#d2734c6551525903d4f4696c73f42e238783ab64",
+    "@duplicis/types": "github:aberoth-community/duplicis-types#2b4006a64bba1208c6e05964aa97e8396ec6d5c4",
+    "@schemastore/package": "^0.0.10",
+    "@sveltejs/vite-plugin-svelte": "^7.2.0",
+    "@types/node": "^22",
+    "@zag-js/toast": "1.42.0",
+    "component-emitter": "^2.0.0",
+    "svelte": "5.56.7",
+    "svelte-check": "^4.7.3",
+    "typesafe-i18n": "^5.27.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.1.5"
+  },
+  "license": "LGPL-2.1-only"
+}

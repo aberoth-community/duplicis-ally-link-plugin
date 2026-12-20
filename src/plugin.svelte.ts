@@ -1,0 +1,696 @@
+import { client, GameConstants, Plugin } from '@duplicis/core'
+import type { Duplicis } from '@duplicis/types'
+import { AccountOutbox, chunks, type SharedAccount } from './accounts'
+import {
+  bindings,
+  defaultHpColor,
+  defaultInterval,
+  killNotices,
+  maxInterval,
+  minInterval,
+} from './bindings'
+import { RelayConnection, roomUrl, type LinkStatus, type RelayNotice } from './connection'
+import { deriveKeys, open, seal, type LinkKeys } from './crypto'
+import { KillNotices, killText } from './kills'
+import { hpLabels, type AllyHp, type HpLabelOptions } from './labels'
+import {
+  parseMessage,
+  protocolVersion,
+  sameSection,
+  type HpSection,
+  type KillSection,
+  type Message,
+  type SightingsSection,
+  type ViewSection,
+} from './protocol'
+import {
+  loadProviders,
+  type MapSightingLike,
+  type MapSnapshotLike,
+  type Providers,
+} from './providers'
+import Icon from './Icon.svelte'
+import Menu from './Menu.svelte'
+
+/** An ally as the sidebar lists them. */
+export interface AllySummary {
+  readonly id: string
+  readonly name: string
+  readonly area?: string
+  readonly located: boolean
+  /** How many characters they share seeing; undefined when they do not share sightings. */
+  readonly sightings?: number
+  readonly hp?: Readonly<{ current: number; max: number }>
+  /** When they last sent anything, in milliseconds since the epoch. */
+  readonly seen: number
+}
+
+export interface KillRecord {
+  readonly text: string
+  readonly at: number
+}
+
+interface Peer {
+  readonly id: string
+  name: string
+  seq: number
+  seen: number
+  view?: ViewSection
+  sightings?: SightingsSection
+  hp?: HpSection
+}
+
+type StateSections = {
+  view: ViewSection | null
+  sightings: SightingsSection | null
+  hp: HpSection | null
+}
+type Sendable = Omit<Message, 'v' | 'from' | 'seq' | 'name'>
+
+/** Everyone resends their whole state this often, so allies who missed a change catch up. */
+const heartbeatMs = 10_000
+/** An ally who sent nothing for this long has gone. */
+const staleMs = 30_000
+/** The relay refuses larger frames. */
+const maxFrameBytes = 240 * 1024
+/** Settings are typed a key at a time; wait for a pause before reconnecting. */
+const restartDelayMs = 800
+export const minPassphrase = 8
+
+const flagKeys = [
+  'sharePosition',
+  'shareSightings',
+  'sharePings',
+  'shareDetections',
+  'shareHp',
+  'shareKills',
+  'shareAccounts',
+  'shareAccountDetails',
+  'showAllies',
+  'showSightings',
+  'showPings',
+  'showDetections',
+  'showHp',
+  'hpAbove',
+  'hpShareLine',
+  'receiveAccounts',
+] as const
+type Flag = (typeof flagKeys)[number]
+
+const round = (value: number) => Math.round(value)
+
+export class AllyLinkPlugin extends Plugin {
+  static override name = '@duplicis/plugin-ally-link'
+  static override icon = { component: Icon }
+  static override menu = { component: Menu }
+
+  readonly bind = bindings(this)
+
+  /** The link's state, for the sidebar. */
+  status = $state<LinkStatus>('off')
+  statusDetail = $state('')
+  /** Why the link is not running, when settings are missing. */
+  setupHint = $state('')
+  allies = $state.raw<readonly AllySummary[]>([])
+  recentKills = $state.raw<readonly KillRecord[]>([])
+  /** Which plugins were found to share data from and show it in. */
+  found = $state.raw({ map: false, hp: false, champions: false, autoMarker: false })
+
+  private readonly flags: Record<Flag, boolean> = {
+    sharePosition: true,
+    shareSightings: true,
+    sharePings: true,
+    shareDetections: true,
+    shareHp: true,
+    shareKills: true,
+    shareAccounts: true,
+    shareAccountDetails: false,
+    showAllies: true,
+    showSightings: true,
+    showPings: true,
+    showDetections: true,
+    showHp: true,
+    hpAbove: true,
+    hpShareLine: true,
+    receiveAccounts: true,
+  }
+  private relay = ''
+  private passphrase = ''
+  private connectEnabled = true
+  private interval = defaultInterval
+  private hpAlignment: HpLabelOptions['alignment'] = 'default'
+  private hpColor = defaultHpColor
+  private killNotice: (typeof killNotices)[number] = 'Toast'
+
+  private running = false
+  private providers: Providers = {}
+  private connection?: RelayConnection
+  private keys?: LinkKeys
+  private peerId = ''
+  private seq = 0
+  private linkGeneration = 0
+  private restartTimer?: ReturnType<typeof setTimeout>
+  private tickTimer?: ReturnType<typeof setInterval>
+  private fullStateTimer?: ReturnType<typeof setTimeout>
+  private outgoing: Promise<unknown> = Promise.resolve()
+  private incoming: Promise<unknown> = Promise.resolve()
+  private lastSent: Partial<StateSections> = {}
+  private lastFull = 0
+
+  private mapSnapshot?: MapSnapshotLike
+  private localSightings?: { area: string; sightings: readonly MapSightingLike[] }
+  private stopSightings?: () => void
+  private localHp?: { current: number; max: number }
+  private localAccounts?: readonly SharedAccount[]
+  private readonly outbox = new AccountOutbox()
+  private readonly notices = new KillNotices()
+  private notification?: { dispose?: () => void; timer: ReturnType<typeof setTimeout> }
+
+  private readonly peers = new Map<string, Peer>()
+  private allyHp: readonly AllyHp[] = []
+
+  private get utils() {
+    return client.pluginUtils.forPlugin(this)
+  }
+
+  override async onLoad() {
+    const utils = this.utils
+    this.running = true
+    for (const flag of flagKeys)
+      await this.watch(this.bind[flag], (value) => {
+        if (this.flags[flag] === value) return
+        this.flags[flag] = value
+        this.flagChanged(flag)
+      })
+    await this.watch(this.bind.hpAlignment, (value) => {
+      this.hpAlignment = value === 'Left' ? 'left' : value === 'Right' ? 'right' : 'default'
+    })
+    await this.watch(this.bind.hpColor, (value) => {
+      this.hpColor = /^#[0-9a-f]{6}$/i.test(value) ? value : defaultHpColor
+    })
+    await this.watch(this.bind.killNotice, (value) => {
+      this.killNotice = killNotices.includes(value as never)
+        ? (value as (typeof killNotices)[number])
+        : 'Toast'
+    })
+    await this.watch(this.bind.interval, (value) => {
+      this.interval = Number.isFinite(value)
+        ? Math.min(maxInterval, Math.max(minInterval, Math.round(value)))
+        : defaultInterval
+      if (this.tickTimer) this.startTicking()
+    })
+    await this.watch(this.bind.relay, (value) => {
+      this.relay = value.trim()
+      this.scheduleRestart()
+    })
+    await this.watch(this.bind.passphrase, (value) => {
+      this.passphrase = value
+      this.scheduleRestart()
+    })
+    await this.watch(this.bind.connect, (value) => {
+      this.connectEnabled = value
+      this.scheduleRestart(0)
+    })
+
+    this.providers = await loadProviders()
+    if (!this.running) return
+    const { map, hp, champions, autoMarker } = this.providers
+    this.found = { map: !!map, hp: !!hp, champions: !!champions, autoMarker: !!autoMarker }
+    if (map) {
+      utils.own(map.subscribeToMap((snapshot) => (this.mapSnapshot = snapshot)))
+      const pings = map.observeMapPings?.((ping) => {
+        if (this.flags.sharePings)
+          this.send({
+            pings: [{ area: ping.area, x: round(ping.point.x), y: round(ping.point.y) }],
+          })
+      })
+      if (pings) utils.own(pings)
+      const detections = map.observeMapDetections?.((detection) => {
+        if (!this.flags.shareDetections) return
+        const { area, origin, name, kind, yards, direction } = detection
+        this.send({
+          detects: [
+            {
+              area,
+              origin: { x: round(origin.x), y: round(origin.y) },
+              name,
+              kind,
+              ...(direction && yards !== undefined ? { yards, direction } : {}),
+            },
+          ],
+        })
+      })
+      if (detections) utils.own(detections)
+    }
+    if (hp) utils.own(hp.subscribeToHP((value) => (this.localHp = value)))
+    if (champions)
+      utils.own(
+        champions.subscribeToAccounts((accounts) => {
+          this.localAccounts = accounts
+          this.sendAccounts(false)
+        }),
+      )
+    if (autoMarker)
+      utils.own(
+        autoMarker.observeMarkedKills((marked) => {
+          const kill: KillSection = {
+            boss: marked.boss,
+            realm: marked.realm,
+            areas: [...marked.areas],
+            ...(marked.ordinal ? { ordinal: marked.ordinal } : {}),
+            at: marked.at,
+          }
+          this.notices.own(kill, Date.now())
+          if (this.flags.shareKills) this.send({ kills: [kill] })
+        }),
+      )
+    this.installHpLabels()
+
+    const expiry = setInterval(() => this.expirePeers(), 5_000)
+    utils.own(() => clearInterval(expiry))
+    utils.own(() => this.clearNotification())
+    this.scheduleRestart(0)
+  }
+
+  override onExit() {
+    this.running = false
+    clearTimeout(this.restartTimer)
+    this.stopLink()
+    this.stopSightings?.()
+    this.stopSightings = undefined
+    this.clearNotification()
+    if (client.sidebar.opened() === this.name) client.sidebar.close()
+  }
+
+  /** Reconnect now, as after changing settings. */
+  reconnect() {
+    this.scheduleRestart(0)
+  }
+
+  private async watch<Type extends Duplicis.Bind.Type>(
+    binding: Duplicis.PluginBinding<Type>,
+    apply: (value: Duplicis.Bind.Value[Type]) => void,
+  ) {
+    apply(await binding.get())
+    binding.on('changed', apply)
+    this.utils.own(() => binding.off('changed', apply))
+  }
+
+  private flagChanged(flag: Flag) {
+    if (flag === 'shareSightings') this.syncSightings()
+    if (flag === 'shareAccounts' || flag === 'shareAccountDetails') this.sendAccounts(true)
+    if (flag.startsWith('show') && flag !== 'showHp')
+      for (const peer of this.peers.values()) this.showOnMap(peer)
+    // Sections turned off are sent as null on the next tick, so allies stop showing them.
+  }
+
+  // --- The link ---------------------------------------------------------------------------
+
+  private scheduleRestart(delay = restartDelayMs) {
+    clearTimeout(this.restartTimer)
+    if (!this.running) return
+    this.restartTimer = setTimeout(() => void this.restartLink(), delay)
+  }
+
+  private async restartLink() {
+    const generation = ++this.linkGeneration
+    this.stopLink()
+    this.setupHint = ''
+    if (!this.running) return
+    if (!this.connectEnabled) return void (this.setupHint = 'Connecting is turned off in settings.')
+    if (!this.relay || !this.passphrase)
+      return void (this.setupHint =
+        'Enter your alliance’s relay address and passphrase in Ally Link’s settings.')
+    if (this.passphrase.trim().length < minPassphrase)
+      return void (this.setupHint = `Use a passphrase of at least ${minPassphrase} characters.`)
+    this.status = 'connecting'
+    this.statusDetail = ''
+    let keys: LinkKeys
+    try {
+      keys = await deriveKeys(this.passphrase)
+    } catch {
+      this.status = 'off'
+      return void (this.setupHint = 'Could not prepare encryption for the passphrase.')
+    }
+    if (generation !== this.linkGeneration || !this.running) return
+    this.peerId = crypto.randomUUID()
+    const url = roomUrl(this.relay, keys.room, this.peerId)
+    if (!url) {
+      this.status = 'off'
+      return void (this.setupHint = 'The relay address must start with https:// or wss://.')
+    }
+    this.keys = keys
+    this.connection = new RelayConnection(url, {
+      status: (status, detail) => {
+        if (generation !== this.linkGeneration) return
+        this.status = status
+        this.statusDetail = detail ?? ''
+        this.syncSightings()
+      },
+      open: () => {
+        if (generation === this.linkGeneration) this.joined()
+      },
+      frame: (data) => {
+        if (generation === this.linkGeneration) this.receive(keys, data)
+      },
+      notice: (notice) => {
+        if (generation === this.linkGeneration) this.relayNotice(notice)
+      },
+    })
+    this.connection.start()
+    this.startTicking()
+  }
+
+  private stopLink() {
+    clearInterval(this.tickTimer)
+    clearTimeout(this.fullStateTimer)
+    this.tickTimer = undefined
+    this.connection?.stop()
+    this.connection = undefined
+    this.keys = undefined
+    this.status = 'off'
+    this.statusDetail = ''
+    this.lastSent = {}
+    this.lastFull = 0
+    this.outbox.reset()
+    for (const id of [...this.peers.keys()]) this.dropPeer(id, false)
+    this.publishAllies()
+    this.syncSightings()
+  }
+
+  private startTicking() {
+    clearInterval(this.tickTimer)
+    this.tickTimer = setInterval(() => this.tick(), this.interval)
+  }
+
+  /** Just connected, or reconnected: ask everyone for their state and send ours. */
+  private joined() {
+    this.lastSent = {}
+    this.lastFull = 0
+    this.send({ hello: true })
+    this.tick()
+    this.sendAccounts(true)
+  }
+
+  private relayNotice(notice: RelayNotice) {
+    if (notice.type === 'leave') this.dropPeer(notice.peer)
+  }
+
+  // --- Sending ----------------------------------------------------------------------------
+
+  private get characterName() {
+    const { names, session } = this.utils
+    return names.characterName(session.getSnapshot().playerName)
+  }
+
+  /** Map computes sightings every frame only while someone listens, so listen only when sent. */
+  private syncSightings() {
+    const map = this.providers.map
+    const wanted = !!map?.observeMapSightings && this.flags.shareSightings && !!this.connection
+    if (wanted && !this.stopSightings) {
+      this.stopSightings = map!.observeMapSightings!(
+        (sightings) => (this.localSightings = sightings),
+      )
+    } else if (!wanted && this.stopSightings) {
+      this.stopSightings()
+      this.stopSightings = undefined
+      this.localSightings = undefined
+    }
+  }
+
+  /** What to share now. Sections not shared are null, so allies stop showing old ones. */
+  private currentState(): StateSections {
+    const tag = this.utils.names.findPlayerText()
+    const snapshot = this.mapSnapshot
+    const area = snapshot?.area?.name
+    const position = snapshot?.status === 'located' ? snapshot.position : undefined
+    const view: ViewSection | null =
+      this.flags.sharePosition && snapshot && area
+        ? {
+            area,
+            layout: snapshot.layout,
+            ...(position ? { position: { x: round(position.x), y: round(position.y) } } : {}),
+            ...(tag ? { id: tag.id } : {}),
+            ...(tag?.color ? { color: tag.color } : {}),
+          }
+        : null
+    const seen = this.localSightings
+    const sightings: SightingsSection | null =
+      this.flags.shareSightings && seen
+        ? {
+            area: seen.area,
+            list: seen.sightings.slice(0, 200).map(({ id, kind, name, color, point, edge }) => ({
+              ...(id !== undefined ? { id } : {}),
+              kind,
+              name,
+              color,
+              x: round(point.x),
+              y: round(point.y),
+              ...(edge ? { edge } : {}),
+            })),
+          }
+        : null
+    const hp: HpSection | null =
+      this.flags.shareHp && this.localHp && this.localHp.max > 0
+        ? { current: this.localHp.current, max: this.localHp.max, ...(tag ? { id: tag.id } : {}) }
+        : null
+    return { view, sightings, hp }
+  }
+
+  /** Send what changed since the last tick, or everything when the heartbeat is due. */
+  private tick() {
+    if (!this.connection?.connected) return
+    const state = this.currentState()
+    const now = Date.now()
+    const full = now - this.lastFull >= heartbeatMs
+    const message: Partial<StateSections> = {}
+    for (const key of ['view', 'sightings', 'hp'] as const)
+      if (full || !sameSection(state[key], this.lastSent[key]))
+        (message as Record<string, unknown>)[key] = state[key]
+    if (!Object.keys(message).length) return
+    if (full) this.lastFull = now
+    this.lastSent = { ...this.lastSent, ...message }
+    this.send(message)
+  }
+
+  /** An ally joined: send them everything, after a moment so everyone does not answer at once. */
+  private sendFullStateSoon() {
+    if (this.fullStateTimer) return
+    this.fullStateTimer = setTimeout(
+      () => {
+        this.fullStateTimer = undefined
+        this.lastFull = 0
+        this.tick()
+        this.sendAccounts(true)
+      },
+      200 + Math.random() * 800,
+    )
+  }
+
+  private sendAccounts(all: boolean) {
+    if (!this.connection?.connected || !this.flags.shareAccounts || !this.localAccounts) return
+    const details = this.flags.shareAccountDetails
+    const accounts = all
+      ? this.outbox.all(this.localAccounts, details)
+      : this.outbox.changed(this.localAccounts, details)
+    for (const part of chunks(accounts)) this.send({ accounts: part })
+  }
+
+  /** Seal and send a message, in order. Nothing is queued while disconnected. */
+  private send(sections: Sendable) {
+    const connection = this.connection
+    const keys = this.keys
+    if (!connection?.connected || !keys) return
+    const message: Message = {
+      v: protocolVersion,
+      from: this.peerId,
+      seq: ++this.seq,
+      name: this.characterName || undefined,
+      ...sections,
+    }
+    this.outgoing = this.outgoing
+      .then(async () => {
+        const frame = await seal(keys.key, message)
+        if (frame.byteLength <= maxFrameBytes) connection.send(frame)
+        else console.warn('Ally Link message too large to send', frame.byteLength)
+      })
+      .catch((error) => console.error('Ally Link could not send', error))
+  }
+
+  // --- Receiving --------------------------------------------------------------------------
+
+  /** Decrypt and apply frames one at a time, in the order they arrived. */
+  private receive(keys: LinkKeys, frame: ArrayBuffer) {
+    this.incoming = this.incoming
+      .then(async () => {
+        const message = parseMessage(await open(keys.key, frame))
+        if (message && this.running && this.keys === keys) this.apply(message)
+      })
+      .catch((error) => console.error('Ally Link could not read a message', error))
+  }
+
+  private apply(message: Message) {
+    if (message.from === this.peerId) return
+    const now = Date.now()
+    let peer = this.peers.get(message.from)
+    if (peer && message.seq <= peer.seq) return
+    if (!peer) {
+      peer = { id: message.from, name: '', seq: -1, seen: now }
+      this.peers.set(peer.id, peer)
+    }
+    peer.seq = message.seq
+    peer.seen = now
+    if (message.name) peer.name = message.name
+    if (message.view !== undefined) peer.view = message.view ?? undefined
+    if (message.sightings !== undefined) peer.sightings = message.sightings ?? undefined
+    if (message.hp !== undefined) peer.hp = message.hp ?? undefined
+    const name = peer.name || 'Ally'
+    const map = this.providers.map
+    if (message.view !== undefined || message.sightings !== undefined || message.name)
+      this.showOnMap(peer)
+    if (this.flags.showPings)
+      for (const ping of message.pings ?? [])
+        map?.addMapPing?.({ area: ping.area, point: { x: ping.x, y: ping.y }, name })
+    if (this.flags.showDetections)
+      for (const detect of message.detects ?? []) map?.addMapDetection?.({ ...detect, by: name })
+    for (const kill of message.kills ?? []) this.killNoticed(name, kill, now)
+    if (message.accounts?.length && this.flags.receiveAccounts)
+      void this.providers.champions?.mergeSharedAccounts(message.accounts).catch((error) => {
+        console.error('Ally Link could not merge accounts', error)
+      })
+    if (message.hello) this.sendFullStateSoon()
+    this.publishAllies()
+  }
+
+  /** Draw an ally and what they see on Map, as this client's settings choose. */
+  private showOnMap(peer: Peer) {
+    const setMapPeer = this.providers.map?.setMapPeer
+    if (!setMapPeer) return
+    const area = peer.view?.area ?? peer.sightings?.area
+    const position =
+      this.flags.showAllies && peer.view?.area === area ? peer.view?.position : undefined
+    const sightings =
+      this.flags.showSightings && peer.sightings && peer.sightings.area === area
+        ? peer.sightings.list.map(({ id, kind, name, color, x, y, edge }) => ({
+            ...(id !== undefined ? { id } : {}),
+            kind,
+            name,
+            color,
+            point: { x, y },
+            ...(edge ? { edge } : {}),
+          }))
+        : undefined
+    if (!area || !peer.name || (!position && !sightings?.length))
+      return setMapPeer(peer.id, undefined)
+    setMapPeer(peer.id, {
+      name: peer.name,
+      area,
+      ...(peer.view?.color ? { nameColor: peer.view.color } : {}),
+      ...(peer.view?.id !== undefined ? { id: peer.view.id } : {}),
+      ...(position ? { position } : {}),
+      ...(sightings ? { sightings } : {}),
+    })
+  }
+
+  private dropPeer(id: string, publish = true) {
+    if (!this.peers.delete(id)) return
+    this.providers.map?.setMapPeer?.(id, undefined)
+    if (publish) this.publishAllies()
+  }
+
+  private expirePeers() {
+    const now = Date.now()
+    for (const peer of [...this.peers.values()])
+      if (now - peer.seen > staleMs) this.dropPeer(peer.id, false)
+    this.publishAllies()
+  }
+
+  private publishAllies() {
+    const peers = [...this.peers.values()].filter((peer) => peer.name)
+    this.allies = peers
+      .map((peer): AllySummary => ({
+        id: peer.id,
+        name: peer.name,
+        area: peer.view?.area ?? peer.sightings?.area,
+        located: !!peer.view?.position,
+        sightings: peer.sightings?.list.length,
+        hp: peer.hp && { current: peer.hp.current, max: peer.hp.max },
+        seen: peer.seen,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    this.allyHp = peers.flatMap((peer) =>
+      peer.hp ? [{ ...peer.hp, name: peer.name, at: peer.seen }] : [],
+    )
+  }
+
+  // --- Showing ----------------------------------------------------------------------------
+
+  private installHpLabels() {
+    const utils = this.utils
+    // Clients without shared name labels predate this; HP is then shown in the sidebar only.
+    if (!utils.nameLabels?.register) return
+    utils.nameLabels.register((names) => {
+      if (!this.flags.showHp || !this.allyHp.length) return []
+      const own = utils.names.plainName(utils.session.getSnapshot().playerName).toLowerCase()
+      return hpLabels(
+        names,
+        this.allyHp,
+        {
+          above: this.flags.hpAbove,
+          shareLine: this.flags.hpShareLine,
+          alignment: this.hpAlignment,
+          color: this.hpColor,
+        },
+        utils.names.plainName,
+        own,
+        Date.now(),
+      )
+    })
+  }
+
+  private killNoticed(by: string, kill: KillSection, now: number) {
+    if (!this.notices.fresh(kill, now)) return
+    const text = killText(by, kill)
+    this.recentKills = [{ text, at: now }, ...this.recentKills].slice(0, 5)
+    const mode = this.killNotice
+    if (mode === 'Toast' || mode === 'Both')
+      client.sidebar.toast({ type: 'info', title: text, duration: 6_000 })
+    if (mode === 'In-game notification' || mode === 'Both') {
+      this.clearNotification()
+      const { dispose } = this.utils.text.display({
+        id: GameConstants.TextId.Notification,
+        text,
+        intent: 'notification',
+      })
+      const timer = setTimeout(() => this.clearNotification(), 4_000)
+      this.notification = { dispose, timer }
+    }
+  }
+
+  private clearNotification() {
+    if (!this.notification) return
+    clearTimeout(this.notification.timer)
+    this.notification.dispose?.()
+    this.notification = undefined
+  }
+}
+
+export const i18n = AllyLinkPlugin.translations({
+  en: {
+    display_name: 'Ally Link',
+    description:
+      'Share your map, pings, detect readings, HP, boss kills and ally list with your alliance.',
+  },
+  es: {
+    display_name: 'Ally Link',
+    description:
+      'Comparte tu mapa, marcas, lecturas de detección, vida, jefes abatidos y lista de aliados con tu alianza.',
+  },
+  'pt-BR': {
+    display_name: 'Ally Link',
+    description:
+      'Compartilhe seu mapa, marcações, leituras de detecção, vida, chefes abatidos e lista de aliados com sua aliança.',
+  },
+})
+
+export default AllyLinkPlugin

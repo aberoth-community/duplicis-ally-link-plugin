@@ -1,0 +1,120 @@
+/**
+ * The plugins Ally Link shares data from and shows data in. Each is optional and found at run time,
+ * so Ally Link works with any of them missing, and none of them needs Ally Link. The shapes below
+ * are the parts of their public exports Ally Link uses; older versions lacking a function simply
+ * leave that data out.
+ */
+import type { Direction, Edge, Kind, Point } from './protocol'
+import type { SharedAccount } from './accounts'
+
+type Unsubscribe = () => void
+
+export interface MapSnapshotLike {
+  readonly layout: 'standard' | 'widescreen'
+  readonly status: string
+  readonly area?: { readonly name: string }
+  readonly position?: Point
+}
+
+export interface MapSightingLike {
+  readonly id?: number
+  readonly kind: Kind
+  readonly name: string
+  readonly color: string
+  readonly point: Point
+  readonly edge?: Edge
+}
+
+export interface MapPeerViewLike {
+  readonly name: string
+  readonly nameColor?: string
+  readonly id?: number
+  readonly area: string
+  readonly position?: Point
+  readonly sightings?: readonly MapSightingLike[]
+}
+
+export interface MapProvider {
+  subscribeToMap(listener: (snapshot: MapSnapshotLike | undefined) => void): Unsubscribe
+  observeMapSightings?(
+    listener: (
+      sightings: { area: string; sightings: readonly MapSightingLike[] } | undefined,
+    ) => void,
+  ): Unsubscribe
+  observeMapPings?(listener: (ping: { area: string; point: Point }) => void): Unsubscribe
+  observeMapDetections?(
+    listener: (detection: {
+      area: string
+      origin: Point
+      name: string
+      kind: Kind
+      yards?: number
+      direction?: Direction
+    }) => void,
+  ): Unsubscribe
+  addMapPing?(ping: { area: string; point: Point; name: string }): boolean
+  addMapDetection?(detection: {
+    area: string
+    origin: Point
+    name: string
+    kind: Kind
+    yards?: number
+    direction?: Direction
+    by?: string
+  }): boolean
+  setMapPeer?(key: string, view: MapPeerViewLike | undefined): void
+}
+
+export interface HpProvider {
+  subscribeToHP(listener: (hp: { current: number; max: number } | undefined) => void): Unsubscribe
+}
+
+export interface ChampionsProvider {
+  subscribeToAccounts(
+    listener: (accounts: readonly SharedAccount[] | undefined) => void,
+  ): Unsubscribe
+  mergeSharedAccounts(accounts: readonly unknown[]): Promise<number>
+}
+
+export interface AutoMarkerProvider {
+  observeMarkedKills(
+    listener: (kill: {
+      boss: string
+      realm: string
+      areas: readonly string[]
+      ordinal?: string
+      at: number
+    }) => void,
+  ): Unsubscribe
+}
+
+export interface Providers {
+  map?: MapProvider
+  hp?: HpProvider
+  champions?: ChampionsProvider
+  autoMarker?: AutoMarkerProvider
+}
+
+/** Import a plugin's module by name. Undefined when it is not installed or lacks `required`. */
+async function load<T>(name: string, required: readonly string[]): Promise<T | undefined> {
+  try {
+    // A variable keeps the bundler from resolving it: the client's import map does, at run time.
+    const module = (await import(/* @vite-ignore */ name)) as Record<string, unknown>
+    return required.every((key) => typeof module[key] === 'function') ? (module as T) : undefined
+  } catch {
+    return
+  }
+}
+
+export async function loadProviders(): Promise<Providers> {
+  const [map, hp, champions, autoMarker] = await Promise.all([
+    load<MapProvider>('@duplicis/plugin-map', ['subscribeToMap']),
+    load<HpProvider>('@duplicis/plugin-numeric-hp', ['subscribeToHP']),
+    load<ChampionsProvider>('@duplicis/plugin-champions', [
+      'subscribeToAccounts',
+      'mergeSharedAccounts',
+    ]),
+    load<AutoMarkerProvider>('@duplicis/plugin-auto-marker', ['observeMarkedKills']),
+  ])
+  return { map, hp, champions, autoMarker }
+}

@@ -1,0 +1,2 @@
+# Ally Link is its own workspace, outside the Duplicis one, so it builds from a standalone clone.
+packages: []

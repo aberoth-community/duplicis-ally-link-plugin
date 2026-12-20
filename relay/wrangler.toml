@@ -1,0 +1,22 @@
+"$schema" = "./node_modules/wrangler/config-schema.json"
+
+# The relay's address is https://<name>.<your-account>.workers.dev
+name = "ally-link"
+main = "src/index.ts"
+compatibility_date = "2026-04-07"
+workers_dev = true
+
+[vars]
+# Most members connected to one alliance room at a time.
+MAX_PEERS = "50"
+# Largest message passed on, in bytes.
+MAX_MESSAGE_BYTES = "262144"
+
+[[durable_objects.bindings]]
+name = "ALLY_ROOMS"
+class_name = "AllyRoom"
+
+# SQLite-backed Durable Objects are the kind available on the Workers Free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AllyRoom"]

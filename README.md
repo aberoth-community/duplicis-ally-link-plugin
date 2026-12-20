@@ -1,0 +1,155 @@
+# Ally Link for Duplicis
+
+Share what your client sees with your alliance, and see what they share. Ally Link connects
+members through a free relay on Cloudflare and keeps everything encrypted with a passphrase
+only the alliance knows.
+
+What it can share:
+
+| Data                     | From        | What allies see                                           |
+| ------------------------ | ----------- | --------------------------------------------------------- |
+| Your position            | Map         | You on their maps, in the area you are in.                |
+| What you see             | Map         | The mobs, NPCs and players on your screen, on their maps. |
+| Map pings                | Map         | Your pings on their maps.                                 |
+| Detect creature readings | Map         | Your readings shaded on their maps.                       |
+| Your HP                  | Numeric HP  | Your HP by your name on their game screens.               |
+| Boss kills               | Auto Marker | A notice when you mark a boss killed.                     |
+| Your ally and enemy list | Champions   | Your list merged into theirs.                             |
+
+Every kind is optional, both ways. Choose what you send and what you show in **Settings → Ally
+Link**. Allies who send only some data, or have only some of these plugins, still share the rest.
+None of those plugins needs Ally Link; Ally Link leaves out the data of any that is missing or
+turned off, and the sidebar lists which it found.
+
+## Getting started
+
+1. One member sets up a relay: follow [relay/README.md](relay/README.md). It is free.
+2. Everyone enters the same **Relay address** and **Alliance passphrase** in **Settings → Ally
+   Link**.
+3. The Ally Link sidebar shows the link's status, the allies connected, the area each is in,
+   their HP and recent boss kills.
+
+## On the map
+
+Allies' map data follows **your** Map settings, as your own data does:
+
+- **Allies** are drawn where they stand, as a green dot with their name.
+- **What allies see** is drawn as Map draws nearby characters, only for the kinds Map's
+  **Show enemies**, **Show NPCs** and **Show other players** settings show, and with their
+  hover-only options. An ally's sightings are ringed in green.
+- When you and an ally both see a character, your own sighting is kept, unless its name tag is
+  held at the edge of your screen and the ally's is not. Then the ally's view places it better,
+  and it is drawn where they see it. Sightings are matched by name tag ID and, because IDs can
+  differ between clients, by name and place.
+- **Pings** appear only while Map's pings are on, for Map's ping duration.
+- **Detect readings** appear only while Map's detect setting is on, with its duration, fading,
+  colours and kinds. Readings of the same creature from you and your allies highlight where they
+  overlap, which narrows down where it is.
+
+Allies on the standard and widescreen layouts see each other: Map's area coordinates are the same
+in both.
+
+## HP by allies' names
+
+With **Show allies' HP** on, an ally's HP, such as `32/40`, is drawn by their name on the game
+screen while they share it. As with Champions' skill total:
+
+- **Show HP above name** places it above the name; turn it off to show it inline, beside the
+  name.
+- **Share HP line** lets it share a row with other plugins' labels, such as the skill total;
+  turn it off to give it its own row.
+- **HP alignment** and **HP color** choose its side in a shared row and its colour.
+
+Each ally sends their name and name tag ID with their HP. The label goes by the tag with that ID
+when it carries their name, and otherwise by name alone. HP an ally stopped sending disappears
+after 15 seconds.
+
+## Ally and enemy lists
+
+With **Share your ally and enemy list** on, your Champions account list is sent to allies: who is
+an ally or enemy and, with **Include schools and main accounts**, each account's school and mains.
+With **Merge allies' ally and enemy lists** on, lists from allies are merged into yours as
+Champions' **Merge file** does: field by field, the most recent edit winning. Setting someone back
+to Unknown is an edit and is shared; removing an account from your list is not, and nothing is
+ever deleted from allies' lists.
+
+## Boss kills
+
+When Auto Marker marks a boss killed, allies get a notice such as "Tester marked Shaman killed
+in Wolf Cave, the white realm." **Notify of allies' boss kills** chooses a toast, an in-game
+notification, both or neither. When several allies mark the same kill, you are told once.
+
+## Privacy
+
+- Your passphrase never leaves your client. Messages are encrypted with AES-GCM using a key
+  derived from it; the relay sees only a room ID derived from it, and cannot read or alter what
+  you share.
+- Anyone with the relay address and passphrase can join and read everything shared. Use a long
+  passphrase and change it when members leave.
+- Sharing what you see, or a detect reading, also tells allies where you are.
+
+## Settings
+
+| Setting                            | Default | Notes                                                             |
+| ---------------------------------- | ------- | ----------------------------------------------------------------- |
+| Relay address                      | —       | From your relay's setup.                                          |
+| Alliance passphrase                | —       | At least 8 characters; longer is safer.                           |
+| Connect to your alliance           | On      | Turn off to stop sharing and receiving.                           |
+| Update interval (ms)               | 1000    | 250–5000. How often changing position, sightings and HP are sent. |
+| Share your position                | On      |                                                                   |
+| Share what you see                 | On      | Includes name tag IDs.                                            |
+| Share your map pings               | On      |                                                                   |
+| Share detect creature readings     | On      |                                                                   |
+| Share your HP                      | On      | Needs Numeric HP.                                                 |
+| Share boss kills                   | On      | Needs Auto Marker.                                                |
+| Share your ally and enemy list     | On      | Needs Champions.                                                  |
+| Include schools and main accounts  | Off     |                                                                   |
+| Show allies on your map            | On      |                                                                   |
+| Show what allies see               | On      | Follows Map's nearby settings.                                    |
+| Show allies' pings                 | On      | Follows Map's ping settings.                                      |
+| Show allies' detect readings       | On      | Follows Map's detect settings.                                    |
+| Show allies' HP                    | On      | With above/inline, shared line, alignment and colour.             |
+| Notify of allies' boss kills       | Toast   |                                                                   |
+| Merge allies' ally and enemy lists | On      |                                                                   |
+
+## Client requirements
+
+- A Duplicis client whose content security policy allows `wss://*.workers.dev`.
+- For each kind of data, a version of its plugin with the sharing exports: Map
+  (`observeMapSightings`, `setMapPeer`, …), Numeric HP (`subscribeToHP`), Auto Marker
+  (`observeMarkedKills`) and Champions (`subscribeToAccounts`, `mergeSharedAccounts`). Older
+  versions still work; Ally Link leaves out what they cannot provide.
+
+## Development
+
+Use Node 22.12+ and pnpm 11.15.1:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint:tsc
+pnpm lint:svelte
+pnpm build
+```
+
+The source lives at <https://github.com/aberoth-community/duplicis-ally-link-plugin>. In the
+Duplicis checkout it is a submodule at `packages/plugin-ally-link`, outside the pnpm workspace
+like Auto Marker. `pnpm start:external` from the Duplicis root builds and loads it.
+
+To try it with one client, run the relay locally (`npm run dev` in `relay`) and start a
+pretend ally that shares back and prints what your client sends:
+
+```sh
+pnpm fake-ally -- --relay http://127.0.0.1:8787 --passphrase "your test phrase" --name Bob
+```
+
+Its unit tests live in Duplicis at `test/unit/ally-link.test.ts`, with Map's sighting merge in
+`test/unit/map-peers.test.ts`:
+
+```sh
+pnpm test:unit test/unit/ally-link.test.ts test/unit/map-peers.test.ts
+```
+
+To install a build, copy `package.json`, `LICENSE` and `dist` into a folder under Duplicis'
+external `plugins` folder and restart the client.
+
+Licensed under LGPL-2.1-only; see [LICENSE](LICENSE).

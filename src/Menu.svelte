@@ -1,0 +1,188 @@
+<script lang="ts">
+  import { PluginSideMenu } from '@duplicis/plugin-settings'
+  import type { AllyLinkPlugin } from './plugin.svelte'
+
+  const { Plugin, plugin }: { Plugin: typeof AllyLinkPlugin; plugin: AllyLinkPlugin } = $props()
+
+  const statusText = $derived(
+    {
+      off: 'Not connected',
+      connecting: 'Connecting…',
+      connected: 'Connected',
+      retrying: 'Reconnecting…',
+    }[plugin.status],
+  )
+  const sources = $derived([
+    {
+      name: 'Map',
+      found: plugin.found.map,
+      shares: 'position, sightings, pings and detect readings',
+    },
+    { name: 'Numeric HP', found: plugin.found.hp, shares: 'HP' },
+    { name: 'Auto Marker', found: plugin.found.autoMarker, shares: 'boss kills' },
+    { name: 'Champions', found: plugin.found.champions, shares: 'ally and enemy lists' },
+  ])
+
+  let now = $state(Date.now())
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 5_000)
+    return () => clearInterval(timer)
+  })
+
+  function ago(at: number) {
+    const seconds = Math.max(0, Math.round((now - at) / 1000))
+    return seconds < 5 ? 'now' : `${seconds}s ago`
+  }
+</script>
+
+<PluginSideMenu plugin={Plugin} title="Ally Link">
+  <div class="ally-link">
+    <section>
+      <p class="status" data-status={plugin.status} role="status">
+        <span class="dot" aria-hidden="true"></span>{statusText}
+      </p>
+      {#if plugin.setupHint}<p class="hint">{plugin.setupHint}</p>{/if}
+      {#if plugin.statusDetail && plugin.status !== 'connected'}
+        <p class="hint">{plugin.statusDetail}</p>
+      {/if}
+      <button class="btn preset-tonal-surface" type="button" onclick={() => plugin.reconnect()}
+        >Reconnect</button
+      >
+    </section>
+
+    <section>
+      <h3>Allies ({plugin.allies.length})</h3>
+      {#if plugin.allies.length}
+        <ul class="allies">
+          {#each plugin.allies as ally (ally.id)}
+            <li>
+              <div class="row">
+                <strong>{ally.name}</strong>
+                {#if ally.hp}<span class="hp">{ally.hp.current}/{ally.hp.max}</span>{/if}
+              </div>
+              <div class="row detail">
+                <span
+                  >{ally.area ?? 'Area not shared'}{ally.area && !ally.located
+                    ? ' (no position)'
+                    : ''}</span
+                >
+                <span>{ago(ally.seen)}</span>
+              </div>
+              {#if ally.sightings !== undefined}
+                <div class="detail">
+                  Sees {ally.sightings}
+                  {ally.sightings === 1 ? 'character' : 'characters'}
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {:else if plugin.status === 'connected'}
+        <p class="hint">No allies are connected with this passphrase yet.</p>
+      {/if}
+    </section>
+
+    {#if plugin.recentKills.length}
+      <section>
+        <h3>Recent boss kills</h3>
+        <ul class="kills">
+          {#each plugin.recentKills as kill (kill.at)}
+            <li>{kill.text} <span class="detail">{ago(kill.at)}</span></li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    <section>
+      <h3>Shared from</h3>
+      <ul class="sources">
+        {#each sources as source (source.name)}
+          <li class:missing={!source.found}>
+            <strong>{source.name}</strong>
+            <span class="detail">
+              {source.found ? source.shares : 'not installed: its data is left out'}
+            </span>
+          </li>
+        {/each}
+      </ul>
+      <p class="hint">
+        Choose what you send and what you show in Ally Link’s settings. Allies’ map data follows
+        your own Map settings.
+      </p>
+    </section>
+  </div>
+</PluginSideMenu>
+
+<style>
+  .ally-link {
+    display: grid;
+    gap: 1rem;
+  }
+
+  section {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  h3 {
+    font-weight: 600;
+  }
+
+  ul {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .allies li,
+  .sources li {
+    display: grid;
+    gap: 0.125rem;
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+    background: light-dark(var(--color-surface-200), var(--color-surface-800));
+  }
+
+  .row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .hp {
+    color: #ff6666;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .detail,
+  .hint {
+    opacity: 0.75;
+    font-size: 0.875rem;
+  }
+
+  .missing {
+    opacity: 0.6;
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 600;
+  }
+
+  .dot {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--color-surface-500);
+  }
+
+  [data-status='connected'] .dot {
+    background: #4ade80;
+  }
+
+  [data-status='connecting'] .dot,
+  [data-status='retrying'] .dot {
+    background: #facc15;
+  }
+</style>
