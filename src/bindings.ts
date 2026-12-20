@@ -5,7 +5,7 @@ const en = (display_name: string, description: string) => ({ en: { display_name,
 export const killNotices = ['Toast', 'In-game notification', 'Both', 'Neither'] as const
 export const hpAlignments = ['Default', 'Left', 'Right'] as const
 
-export const defaultInterval = 1_000
+export const defaultInterval = 500
 export const minInterval = 250
 export const maxInterval = 5_000
 export const defaultHpColor = '#ff6666'

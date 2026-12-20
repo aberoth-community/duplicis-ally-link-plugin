@@ -108,7 +108,7 @@ notification.
 | Room name                          | —       | The room name the relay's owner gave you; capitals do not matter. |
 | Room passcode                      | —       | The room's passcode, exactly as the relay's owner set it.         |
 | Connect to your alliance           | On      | Turn off to stop sharing and receiving.                           |
-| Update interval (ms)               | 1000    | 250–5000. How often changing position, sightings and HP are sent. |
+| Update interval (ms)               | 500     | 250–5000. How often changing position, sightings and HP are sent. |
 | Share your position                | On      |                                                                   |
 | Share what you see                 | On      | Includes name tag IDs.                                            |
 | Share your map pings               | On      |                                                                   |

@@ -55,7 +55,7 @@
       "options": [
         {
           "name": "Update interval (ms)",
-          "default": "1000",
+          "default": "500",
           "text": "How often your position, what you see and your HP are sent while they change (250–5000). Pings, detect readings and kills are always sent at once."
         }
       ]
