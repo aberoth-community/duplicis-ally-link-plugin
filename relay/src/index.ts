@@ -1,5 +1,5 @@
 /**
- * Ally Link relay: numbered rooms, each with a passcode set by the relay's owner, which pass each
+ * Ally Link relay: named rooms, each with a passcode set by the relay's owner, which pass each
  * member's encrypted messages to the others. Rooms are listed in a D1 database; a connection to a
  * room that is not listed, is turned off, or comes without its passcode is refused before a room
  * is created. Rooms are Durable Objects using the WebSocket Hibernation API, so a quiet room costs
@@ -24,7 +24,9 @@ export interface Env {
 
 /** The subprotocol clients and the relay agree on. Clients also send `auth.<hash>`. */
 const protocol = 'ally-link.v1'
-const roomPath = /^\/rooms\/(\d{1,9})\/?$/
+const roomPath = /^\/rooms\/([^/]+)\/?$/
+/** Longest room name, in characters. */
+const maxName = 64
 const peerPattern = /^[A-Za-z0-9_-]{1,64}$/
 const authPattern = /^auth\.([0-9a-f]{64})$/
 /** Messages a member may send per second, and how many may build up for a burst. */
@@ -41,7 +43,7 @@ const refusals = {
 } as const
 
 type Attachment = { peer: string }
-type Room = { token: string; enabled: boolean; maxPeers?: number }
+type Room = { id: number; token: string; enabled: boolean; maxPeers?: number }
 
 function number(value: string | number | null | undefined, fallback: number) {
   const parsed = Number(value)
@@ -52,9 +54,18 @@ function hex(bytes: ArrayBuffer): string {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * A room name as clients send and hash it: without surrounding spaces, in lower case. Undefined
+ * when it is empty, too long or holds control characters. Kept in step with the plugin.
+ */
+function roomKey(name: string): string | undefined {
+  const key = name.normalize('NFC').trim().toLowerCase()
+  return key && key.length <= maxName && !/[\u0000-\u001f\u007f]/.test(key) ? key : undefined
+}
+
 /** What a client sends for a room's passcode. Kept in step with the plugin's crypto. */
-async function authToken(room: number, passcode: string): Promise<string> {
-  const text = `duplicis-ally-link:auth:v2:${room}:${passcode.normalize('NFC')}`
+async function authToken(room: string, passcode: string): Promise<string> {
+  const text = `duplicis-ally-link:auth:v3:${room}:${passcode.normalize('NFC')}`
   return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
 }
 
@@ -65,7 +76,7 @@ function sameToken(a: string, b: string): boolean {
 }
 
 let schema: Promise<unknown> | undefined
-const rooms = new Map<number, { room: Room | null; at: number }>()
+const rooms = new Map<string, { room: Room | null; at: number }>()
 
 /** Create the room table the first time this copy of the Worker needs it. */
 function ensureSchema(db: D1Database) {
@@ -80,6 +91,14 @@ function ensureSchema(db: D1Database) {
       )`,
     )
     .run()
+    .then(() =>
+      // Names must be unique. A list that already has two rooms of one name still works: the
+      // older room answers to it.
+      db
+        .prepare('CREATE UNIQUE INDEX IF NOT EXISTS rooms_name ON rooms (name COLLATE NOCASE)')
+        .run()
+        .catch((error) => console.warn('Two rooms share a name; the older one is used.', error)),
+    )
     .catch((error) => {
       schema = undefined
       throw error
@@ -87,23 +106,29 @@ function ensureSchema(db: D1Database) {
   return schema
 }
 
-/** A room's row, remembered for a minute so connections do not each read the database. */
-async function findRoom(db: D1Database, id: number): Promise<Room | null> {
-  const cached = rooms.get(id)
+/**
+ * A room's row by name, ignoring case and surrounding spaces, remembered for a minute so
+ * connections do not each read the database.
+ */
+async function findRoom(db: D1Database, key: string): Promise<Room | null> {
+  const cached = rooms.get(key)
   if (cached && Date.now() - cached.at < roomCacheMs) return cached.room
   await ensureSchema(db)
   const row = await db
-    .prepare('SELECT passcode, enabled, max_peers FROM rooms WHERE id = ?')
-    .bind(id)
-    .first<{ passcode: string; enabled: number; max_peers: number | null }>()
+    .prepare(
+      'SELECT id, passcode, enabled, max_peers FROM rooms WHERE trim(name) = ? COLLATE NOCASE ORDER BY id LIMIT 1',
+    )
+    .bind(key)
+    .first<{ id: number; passcode: string; enabled: number; max_peers: number | null }>()
   const room: Room | null = row
     ? {
-        token: await authToken(id, String(row.passcode)),
+        id: row.id,
+        token: await authToken(key, String(row.passcode)),
         enabled: !!row.enabled,
         ...(row.max_peers ? { maxPeers: row.max_peers } : {}),
       }
     : null
-  rooms.set(id, { room, at: Date.now() })
+  rooms.set(key, { room, at: Date.now() })
   return room
 }
 
@@ -142,8 +167,14 @@ export default {
       return new Response('Update Ally Link to connect to this relay.\n', { status: 400 })
     const token = offered.map((item) => authPattern.exec(item)?.[1]).find(Boolean)
 
-    const id = Number(match[1])
-    const room = await findRoom(env.ALLY_DB, id)
+    let key: string | undefined
+    try {
+      key = roomKey(decodeURIComponent(match[1]!))
+    } catch {
+      key = undefined
+    }
+    if (!key) return new Response('Invalid room name.\n', { status: 400 })
+    const room = await findRoom(env.ALLY_DB, key)
     if (!room) return refuse(refusals.unknownRoom)
     if (!token || !sameToken(token, room.token)) return refuse(refusals.wrongPasscode)
     if (!room.enabled) return refuse(refusals.disabled)
@@ -152,7 +183,8 @@ export default {
       'X-Ally-Max-Peers',
       String(number(room.maxPeers, number(env.MAX_PEERS, 50))),
     )
-    return env.ALLY_ROOMS.getByName(`room:${id}`).fetch(forwarded)
+    // Keyed by the row, so renaming a room keeps its members together.
+    return env.ALLY_ROOMS.getByName(`room:${room.id}`).fetch(forwarded)
   },
 } satisfies ExportedHandler<Env>
 

@@ -25,8 +25,7 @@ turned off, and the sidebar lists which it found.
 
 1. One member sets up a relay and creates a room with a passcode: follow
    [relay/README.md](relay/README.md). It is free.
-2. Everyone enters the same **Relay address**, **Room** (`0` unless told otherwise) and **Room
-   passcode** in **Settings → Ally Link**.
+2. Everyone enters the same **Relay address**, **Room name** and **Room passcode** in **Settings → Ally Link**.
 3. The Ally Link sidebar shows the link's status, the allies connected, the area each is in,
    their HP and recent boss kills.
 
@@ -87,7 +86,7 @@ notification, both or neither. When several allies mark the same kill, you are t
   reading or altering them.
 - The relay's owner stores each room's passcode, so they, or anyone with access to their
   Cloudflare account, could read that room. Nobody else can.
-- Anyone with the relay address, room number and passcode can join and read everything shared.
+- Anyone with the relay address, room name and passcode can join and read everything shared.
   Rooms should have long passcodes, changed when members leave.
 - Sharing what you see, or a detect reading, also tells allies where you are.
 
@@ -96,7 +95,7 @@ notification, both or neither. When several allies mark the same kill, you are t
 | Setting                            | Default | Notes                                                             |
 | ---------------------------------- | ------- | ----------------------------------------------------------------- |
 | Relay address                      | —       | From your relay's setup.                                          |
-| Room                               | 0       | The room number the relay's owner gave you.                       |
+| Room name                          | —       | The room name the relay's owner gave you; capitals do not matter. |
 | Room passcode                      | —       | The room's passcode, exactly as the relay's owner set it.         |
 | Connect to your alliance           | On      | Turn off to stop sharing and receiving.                           |
 | Update interval (ms)               | 1000    | 250–5000. How often changing position, sightings and HP are sent. |
@@ -143,7 +142,7 @@ To try it with one client, run the relay locally (`npm run dev` in `relay`) and 
 pretend ally that shares back and prints what your client sends:
 
 ```sh
-pnpm fake-ally -- --relay http://127.0.0.1:8787 --room 0 --passcode "test passcode" --name Bob
+pnpm fake-ally -- --relay http://127.0.0.1:8787 --room Test --passcode "test passcode" --name Bob
 ```
 
 Its unit tests live in Duplicis at `test/unit/ally-link.test.ts`, with Map's sighting merge in

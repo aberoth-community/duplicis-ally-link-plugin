@@ -41,7 +41,7 @@
     <section>
       <p class="status" data-status={plugin.status} role="status">
         <span class="dot" aria-hidden="true"></span>{statusText}{plugin.status === 'connected'
-          ? ` to room ${plugin.roomNumber}`
+          ? ` to ${plugin.roomName}`
           : ''}
       </p>
       {#if plugin.setupHint}<p class="hint">{plugin.setupHint}</p>{/if}

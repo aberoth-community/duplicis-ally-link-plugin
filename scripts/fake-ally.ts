@@ -4,14 +4,14 @@
  * echoes your own sightings without their screen-edge flag, and reports HP. Type a command and
  * press Enter to send an event.
  *
- *   pnpm fake-ally -- --relay http://127.0.0.1:8787 --room 0 --passcode "our room passcode" --name Bob
+ *   pnpm fake-ally -- --relay http://127.0.0.1:8787 --room "Our alliance" --passcode "our room passcode" --name Bob
  *
- * Options: --relay, --room (default 0), --passcode, --name (the ally's character name; use a name tag on your
+ * Options: --relay, --room (the room's name), --passcode, --name (the ally's character name; use a name tag on your
  * screen to see HP labels), --quiet (do not print what your client sends).
  */
 import { createInterface } from 'node:readline'
 import { RelayConnection, roomUrl } from '../src/connection.ts'
-import { deriveKeys, open, seal } from '../src/crypto.ts'
+import { deriveKeys, open, roomKey, seal } from '../src/crypto.ts'
 import { parseMessage, type Message, type Sighting, type ViewSection } from '../src/protocol.ts'
 
 function option(name: string, fallback?: string): string {
@@ -24,7 +24,7 @@ function option(name: string, fallback?: string): string {
 }
 
 const relay = option('relay', 'http://127.0.0.1:8787')
-const room = Number(option('room', '0'))
+const room = roomKey(option('room')) ?? ''
 const passcode = option('passcode')
 const name = option('name', 'Fakeally')
 const quiet = process.argv.includes('--quiet')

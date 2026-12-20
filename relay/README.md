@@ -2,10 +2,10 @@
 
 Ally Link clients talk to each other through a small relay: a Cloudflare Worker that passes each
 member's messages on to the rest of their room. One person, the relay's owner, sets it up once
-for free, creates a numbered room with a passcode for each alliance, and gives each alliance its
-room number and passcode. This takes about fifteen minutes.
+for free, creates a named room with a passcode for each alliance, and gives each alliance its
+room name and passcode. This takes about fifteen minutes.
 
-Only rooms the owner creates exist. The relay refuses anyone who asks for another room number or
+Only rooms the owner creates exist. The relay refuses anyone who asks for another room name or
 gives the wrong passcode, so nobody else can run their own rooms on your relay. Members never
 send the passcode itself: a hash of it lets them in, and every message is encrypted with a key
 made from it. Only people who know the passcode, including the owner who set it, can read a
@@ -105,7 +105,7 @@ create a room, the relay refuses everyone.
    database**, with a name starting with `ally-link`.)
 2. Open its **Console** tab.
 3. Choose a passcode: a long phrase, such as five or six unrelated words. Anyone who knows the
-   relay address, room number and passcode can join and read the room.
+   relay address, room name and passcode can join and read the room.
 4. Paste this, with your passcode, and select **Execute**:
 
    ```sql
@@ -116,50 +116,54 @@ create a room, the relay refuses everyone.
      enabled INTEGER NOT NULL DEFAULT 1,
      max_peers INTEGER
    );
-   INSERT INTO rooms (id, name, passcode) VALUES (0, 'Our alliance', 'your long passcode here');
+   INSERT INTO rooms (name, passcode) VALUES ('Our alliance', 'your long passcode here');
    ```
 
    The relay creates the table on its own too, so `CREATE TABLE` only matters the first time.
-   Room `0` is the room Ally Link uses unless a member picks another number.
+   Members type the room's name to join it. Capitals and spaces around it do not matter, so
+   `our alliance` joins `Our alliance`. Names are up to 64 characters, and each must be
+   unique.
 
 Managing rooms, in the same console:
 
-| To                                 | Run                                                               |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| Add a room for another alliance    | `INSERT INTO rooms (id, name, passcode) VALUES (1, 'Name', '…');` |
-| Change a passcode                  | `UPDATE rooms SET passcode = '…' WHERE id = 0;`                   |
-| Turn a room off, or back on        | `UPDATE rooms SET enabled = 0 WHERE id = 0;` (`1` to turn on)     |
-| Limit how many can connect at once | `UPDATE rooms SET max_peers = 20 WHERE id = 0;` (empty: 50)       |
-| Remove a room                      | `DELETE FROM rooms WHERE id = 1;`                                 |
-| See the rooms                      | `SELECT id, name, enabled, max_peers FROM rooms;`                 |
+| To                                 | Run                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------- |
+| Add a room for another alliance    | `INSERT INTO rooms (name, passcode) VALUES ('Name', '…');`                   |
+| Change a passcode                  | `UPDATE rooms SET passcode = '…' WHERE name = 'Our alliance';`               |
+| Rename a room                      | `UPDATE rooms SET name = 'New name' WHERE name = 'Our alliance';`            |
+| Turn a room off, or back on        | `UPDATE rooms SET enabled = 0 WHERE name = 'Our alliance';` (`1` to turn on) |
+| Limit how many can connect at once | `UPDATE rooms SET max_peers = 20 WHERE name = 'Our alliance';` (empty: 50)   |
+| Remove a room                      | `DELETE FROM rooms WHERE name = 'Our alliance';`                             |
+| See the rooms                      | `SELECT name, enabled, max_peers FROM rooms;`                                |
 
 Changes apply to new connections within a minute. Members already connected stay until they
 next reconnect, such as when they restart the client.
 
 A passcode is stored as you type it, so anyone with access to your Cloudflare account can read
-it, and with it the room. Room numbers can be any whole number from 0 to 999999999.
+it, and with it the room. A room keeps its members together when renamed, but each member must
+then enter the new name.
 
 ## Connect members
 
-Give each alliance its room number and passcode privately, never in a public channel. Each
+Give each alliance its room name and passcode privately, never in a public channel. Each
 member, in Duplicis:
 
 1. Installs and turns on **Ally Link** in Settings.
 2. Under **Settings → Ally Link**, enters:
    - **Relay address**: the address from your deploy.
-   - **Room**: the room number, `0` unless you gave them another.
+   - **Room name**: the room's name, such as `Our alliance`.
    - **Room passcode**: the room's passcode, exactly as stored, including capitals and spaces.
-3. Opens the Ally Link sidebar. It should say **Connected to room 0**, and list allies as they
+3. Opens the Ally Link sidebar. It should say **Connected to Our alliance**, and list allies as they
    connect.
 
 If the relay refuses them, the sidebar says why and stops trying until they change a setting or
 select **Reconnect**:
 
-| Sidebar says                                 | Fix                                          |
-| -------------------------------------------- | -------------------------------------------- |
-| The passcode is wrong for this room.         | Check the passcode against the room's row.   |
-| This room number is not set up on the relay. | Create the room, or check the room number.   |
-| This room is turned off on the relay.        | `UPDATE rooms SET enabled = 1 WHERE id = …;` |
+| Sidebar says                                   | Fix                                              |
+| ---------------------------------------------- | ------------------------------------------------ |
+| The passcode is wrong for this room.           | Check the passcode against the room's row.       |
+| No room with this name is set up on the relay. | Create the room, or check the room name.         |
+| This room is turned off on the relay.          | `UPDATE rooms SET enabled = 1 WHERE name = '…';` |
 
 To lock out former members, change the room's passcode and give the new one only to current
 members.
@@ -219,10 +223,10 @@ This runs the relay at `http://127.0.0.1:8787`, with its own local database. Cre
 from another terminal in the `relay` folder:
 
 ```sh
-npx wrangler d1 execute ALLY_DB --local --command "CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', passcode TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, max_peers INTEGER); INSERT INTO rooms (id, name, passcode) VALUES (0, 'Test', 'test passcode');"
+npx wrangler d1 execute ALLY_DB --local --command "CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', passcode TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, max_peers INTEGER); INSERT INTO rooms (name, passcode) VALUES ('Test', 'test passcode');"
 ```
 
-Then enter `http://127.0.0.1:8787`, room `0` and that passcode in a development build of
+Then enter `http://127.0.0.1:8787`, room name `Test` and that passcode in a development build of
 Duplicis (`pnpm start`).
 
 ## Update or remove
@@ -234,13 +238,13 @@ Duplicis (`pnpm start`).
 
 ## How it works
 
-Clients connect with a WebSocket to `/rooms/<room number>?peer=<connection ID>`, offering the
-subprotocols `ally-link.v1` and `auth.<hash>`. The hash is SHA-256 of
-`duplicis-ally-link:auth:v2:<room>:<passcode>`. The Worker looks the room up in D1 (remembering
-it for a minute), hashes the stored passcode the same way, and compares the two in constant
+Clients connect with a WebSocket to `/rooms/<room name>?peer=<connection ID>`, with the name
+trimmed, lower-cased and URL-encoded, offering the subprotocols `ally-link.v1` and
+`auth.<hash>`. The hash is SHA-256 of `duplicis-ally-link:auth:v3:<room name>:<passcode>`. The
+Worker looks the room up in D1 by name, ignoring case (remembering it for a minute), hashes the stored passcode the same way, and compares the two in constant
 time. A missing room, wrong passcode or room turned off completes the handshake only to close
 it with code 4404, 4401 or 4403, so the client can say why. Otherwise the connection goes on to
-the room's Durable Object, which accepts members with the WebSocket Hibernation API and:
+the room's Durable Object, named after its row's `id`, which accepts members with the WebSocket Hibernation API and:
 
 - sends every binary frame a member sends to every other member of the room, unchanged;
 - tells members in text frames who is connected when they join (`welcome`), and when others

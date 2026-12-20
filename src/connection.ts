@@ -10,7 +10,7 @@ export const protocol = 'ally-link.v1'
 export const refusals: Readonly<Record<number, string>> = {
   4401: 'The passcode is wrong for this room.',
   4403: 'This room is turned off on the relay.',
-  4404: 'This room number is not set up on the relay.',
+  4404: 'No room with this name is set up on the relay.',
 }
 
 /** What the relay itself says, in text frames. Allies' messages arrive as binary frames. */
@@ -35,7 +35,7 @@ const lastRetryMs = 30_000
  * The WebSocket address of an alliance's room on a relay. Accepts the relay's https or wss
  * address, with or without a trailing slash. Undefined when it is not a web address.
  */
-export function roomUrl(relay: string, room: number, peer: string): string | undefined {
+export function roomUrl(relay: string, room: string, peer: string): string | undefined {
   let url: URL
   try {
     url = new URL(relay.trim())
@@ -51,7 +51,7 @@ export function roomUrl(relay: string, room: number, peer: string): string | und
   const scheme = schemes[url.protocol]
   if (!scheme) return
   url.protocol = scheme
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/rooms/${room}`
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/rooms/${encodeURIComponent(room)}`
   url.search = new URLSearchParams({ peer }).toString()
   url.hash = ''
   return url.toString()

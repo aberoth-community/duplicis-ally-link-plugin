@@ -9,9 +9,22 @@
 export const iterations = 310_000
 const ivBytes = 12
 
+/** Longest room name, in characters. The relay refuses longer ones. */
+export const maxRoomName = 64
+
+/**
+ * A room name as it is sent and hashed: without surrounding spaces, in lower case, so "Our
+ * Alliance " and "our alliance" are the same room. Undefined when it cannot name a room.
+ */
+export function roomKey(name: string): string | undefined {
+  const key = name.normalize('NFC').trim().toLowerCase()
+  // eslint-disable-next-line no-control-regex
+  return key && key.length <= maxRoomName && !/[\u0000-\u001f\u007f]/.test(key) ? key : undefined
+}
+
 export interface LinkKeys {
-  /** The room's number on the relay. */
-  readonly room: number
+  /** The room's name as the relay is asked for it; see {@link roomKey}. */
+  readonly room: string
   /** Sent to the relay as `auth.<token>` to join the room. */
   readonly token: string
   readonly key: CryptoKey
@@ -22,13 +35,16 @@ function hex(bytes: ArrayBuffer): string {
 }
 
 /** What joins a room. The relay hashes its stored passcode the same way. */
-export async function authToken(room: number, passcode: string): Promise<string> {
-  const text = `duplicis-ally-link:auth:v2:${room}:${passcode.normalize('NFC')}`
+export async function authToken(room: string, passcode: string): Promise<string> {
+  const text = `duplicis-ally-link:auth:v3:${room}:${passcode.normalize('NFC')}`
   return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
 }
 
-/** Everyone who enters the same room and passcode gets the same token and key. */
-export async function deriveKeys(room: number, passcode: string): Promise<LinkKeys> {
+/**
+ * Everyone who enters the same room and passcode gets the same token and key. `room` is a room
+ * key from {@link roomKey}.
+ */
+export async function deriveKeys(room: string, passcode: string): Promise<LinkKeys> {
   const material = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(passcode.normalize('NFC')),
@@ -40,7 +56,7 @@ export async function deriveKeys(room: number, passcode: string): Promise<LinkKe
     {
       name: 'PBKDF2',
       hash: 'SHA-256',
-      salt: new TextEncoder().encode(`duplicis-ally-link:key:v2:${room}`),
+      salt: new TextEncoder().encode(`duplicis-ally-link:key:v3:${room}`),
       iterations,
     },
     material,
