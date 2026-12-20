@@ -37,7 +37,7 @@
 </script>
 
 <PluginSideMenu plugin={Plugin} title="Ally Link">
-  <div class="ally-link">
+  <div class="menu">
     <section>
       <p class="status" data-status={plugin.status} role="status">
         <span class="dot" aria-hidden="true"></span>{statusText}{plugin.status === 'connected'
@@ -117,9 +117,12 @@
 </PluginSideMenu>
 
 <style>
-  .ally-link {
+  /* The same frame as Map, Hotkeys and the other plugin menus. */
+  .menu {
     display: grid;
-    gap: 1rem;
+    gap: 0.75rem;
+    padding: 1rem;
+    overflow-wrap: anywhere;
   }
 
   section {
@@ -139,9 +142,9 @@
   .allies li,
   .sources li {
     display: grid;
-    gap: 0.125rem;
-    padding: 0.5rem;
-    border-radius: 0.5rem;
+    gap: 0.25rem;
+    padding: 0.75rem;
+    border-radius: var(--radius-container, 0.5rem);
     background: light-dark(var(--color-surface-200), var(--color-surface-800));
   }
 
@@ -158,8 +161,7 @@
 
   .detail,
   .hint {
-    opacity: 0.75;
-    font-size: 0.875rem;
+    opacity: 0.8;
   }
 
   .missing {
