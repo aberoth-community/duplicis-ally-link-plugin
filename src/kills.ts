@@ -1,24 +1,101 @@
 import type { KillSection } from './protocol'
 
-/** Several allies may mark the same kill; one notice is enough. */
-export const killRepeatMs = 60_000
+/**
+ * Allies who watch the same boss die see it within moments of each other, but may mark it much
+ * later: Auto Marker waits up to a minute for an answer about which boss or where. Kills are
+ * matched by when the boss died, so deaths this close together are taken to be one.
+ */
+export const sameKillMs = 30_000
+/** How long a kill is remembered, so late reports of it are still matched. */
+export const rememberKillMs = 5 * 60_000
+/** The longest a sender may say a boss died before: older reports are taken as sent now. */
+export const maxKillAgeMs = 10 * 60_000
 
-/** Lets through the first notice of each kill, by boss, realm and area. */
-export class KillNotices {
-  private readonly seen = new Map<string, number>()
+/** One boss death, as several allies may report it. */
+export interface KillNotice {
+  /** Stable for the kill, however many reports of it arrive. */
+  readonly id: number
+  /** The kill with every detail any report added: the area and which of several. */
+  kill: KillSection
+  /** When the boss died, by this client's clock. */
+  readonly diedAt: number
+  /** Who reported it first. */
+  readonly by: string
+  /** Whether this client marked it itself, so no notice is shown. */
+  own: boolean
+  /** The toast showing it, to update when a later report adds detail. */
+  toast?: string
+}
 
-  /** Whether this kill is new, marking it seen. */
-  fresh(kill: KillSection, now: number): boolean {
-    for (const [key, at] of this.seen) if (now - at > killRepeatMs) this.seen.delete(key)
-    const key = [kill.boss, kill.realm, ...kill.areas, kill.ordinal ?? ''].join('|').toLowerCase()
-    if (this.seen.has(key)) return false
-    this.seen.set(key, now)
-    return true
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * Whether two reports can be the same death: the same boss in the same realm, dying within
+ * {@link sameKillMs}, with no detail that tells them apart. A report without the area or without
+ * which of several boss it was matches one with them; two different areas or ordinals do not.
+ */
+export function sameKill(
+  a: KillSection,
+  aDiedAt: number,
+  b: KillSection,
+  bDiedAt: number,
+): boolean {
+  if (!same(a.boss, b.boss) || Math.abs(aDiedAt - bDiedAt) > sameKillMs) return false
+  if (a.realm !== 'unknown' && b.realm !== 'unknown' && !same(a.realm, b.realm)) return false
+  if (
+    a.areas.length &&
+    b.areas.length &&
+    !a.areas.some((area) => b.areas.some((other) => same(area, other)))
+  )
+    return false
+  return !a.ordinal || !b.ordinal || same(a.ordinal, b.ordinal)
+}
+
+/** A kill with the details of another report of it filled in. */
+function merge(kill: KillSection, other: KillSection): KillSection {
+  return {
+    ...kill,
+    realm: kill.realm === 'unknown' ? other.realm : kill.realm,
+    areas: kill.areas.length ? kill.areas : other.areas,
+    ...(kill.ordinal || other.ordinal ? { ordinal: kill.ordinal ?? other.ordinal } : {}),
   }
+}
 
-  /** Remember a kill this client marked itself, so allies' copies of it stay quiet. */
-  own(kill: KillSection, now: number) {
-    this.fresh(kill, now)
+/** When a reported kill's boss died, by this client's clock. */
+export function diedAt(kill: KillSection, receivedAt: number): number {
+  const ago = kill.ago
+  return typeof ago === 'number' && ago >= 0 && ago <= maxKillAgeMs ? receivedAt - ago : receivedAt
+}
+
+/** Gathers every report of one boss death into a single notice. */
+export class KillNotices {
+  private notices: KillNotice[] = []
+  private nextId = 0
+
+  /**
+   * Record a report. `fresh` is true for the first report of a death, when a notice should be
+   * shown; `improved` is true when a later report adds a detail the notice lacked.
+   */
+  note(
+    kill: KillSection,
+    died: number,
+    by: string,
+    own = false,
+  ): { notice: KillNotice; fresh: boolean; improved: boolean } {
+    this.notices = this.notices.filter((notice) => Math.abs(died - notice.diedAt) <= rememberKillMs)
+    const notice = this.notices.find((earlier) =>
+      sameKill(earlier.kill, earlier.diedAt, kill, died),
+    )
+    if (!notice) {
+      const created: KillNotice = { id: ++this.nextId, kill, diedAt: died, by, own }
+      this.notices.push(created)
+      return { notice: created, fresh: true, improved: false }
+    }
+    const merged = merge(notice.kill, kill)
+    const improved = JSON.stringify(merged) !== JSON.stringify(notice.kill)
+    notice.kill = merged
+    if (own) notice.own = true
+    return { notice, fresh: false, improved }
   }
 }
 

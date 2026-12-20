@@ -71,8 +71,13 @@ export interface KillSection {
   readonly realm: string
   readonly areas: readonly string[]
   readonly ordinal?: string
-  /** When the boss died, in milliseconds since the epoch. */
+  /** When the boss died, in milliseconds since the epoch, by the sender's clock. */
   readonly at: number
+  /**
+   * How many milliseconds before sending the boss died. Unlike `at`, it does not depend on the
+   * sender's clock agreeing with the receiver's, so allies' reports of one death can be matched.
+   */
+  readonly ago?: number
 }
 
 /**
@@ -250,7 +255,11 @@ export function parseKill(value: unknown): KillSection | undefined {
   const areas = Array.isArray(data.areas)
     ? data.areas.slice(0, 4).flatMap((area) => text(area, limits.area) ?? [])
     : []
-  return defined({ boss, realm, areas, ordinal: text(data.ordinal, 8), at })
+  const ago =
+    typeof data.ago === 'number' && Number.isFinite(data.ago) && data.ago >= 0
+      ? data.ago
+      : undefined
+  return defined({ boss, realm, areas, ordinal: text(data.ordinal, 8), at, ago })
 }
 
 function section<T>(

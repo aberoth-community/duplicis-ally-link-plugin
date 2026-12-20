@@ -11,7 +11,7 @@ import {
 } from './bindings'
 import { RelayConnection, roomUrl, type LinkStatus, type RelayNotice } from './connection'
 import { deriveKeys, maxRoomName, open, roomKey, seal, type LinkKeys } from './crypto'
-import { KillNotices, killText } from './kills'
+import { diedAt, KillNotices, killText } from './kills'
 import { hpLabels, type AllyHp, type HpLabelOptions } from './labels'
 import {
   parseMessage,
@@ -46,6 +46,8 @@ export interface AllySummary {
 }
 
 export interface KillRecord {
+  /** The same for every ally's report of one death. */
+  readonly id: number
   readonly text: string
   readonly at: number
 }
@@ -266,8 +268,12 @@ export class AllyLinkPlugin extends Plugin {
             ...(marked.ordinal ? { ordinal: marked.ordinal } : {}),
             at: marked.at,
           }
-          this.notices.own(kill, Date.now())
-          if (this.flags.shareKills) this.send({ kills: [kill] })
+          // Allies' reports of a kill this client marked stay quiet.
+          const { notice } = this.notices.note(kill, marked.at, this.characterName, true)
+          // An ally's notice of it already showing gives way to Auto Marker's own.
+          if (notice.toast) client.sidebar.toastDismiss(notice.toast)
+          if (this.flags.shareKills)
+            this.send({ kills: [{ ...kill, ago: Math.max(0, Date.now() - marked.at) }] })
         }),
       )
     this.installHpLabels()
@@ -656,13 +662,26 @@ export class AllyLinkPlugin extends Plugin {
     })
   }
 
+  /**
+   * Tell of an ally's kill once, however many allies saw the boss die. A later report that adds
+   * the area or which boss it was updates the notice rather than adding another.
+   */
   private killNoticed(by: string, kill: KillSection, now: number) {
-    if (!this.notices.fresh(kill, now)) return
-    const text = killText(by, kill)
-    this.recentKills = [{ text, at: now }, ...this.recentKills].slice(0, 5)
+    const { notice, fresh, improved } = this.notices.note(kill, diedAt(kill, now), by)
+    if (notice.own || (!fresh && !improved)) return
+    const text = killText(notice.by, notice.kill)
+    if (!fresh) {
+      this.recentKills = this.recentKills.map((record) =>
+        record.id === notice.id ? { ...record, text } : record,
+      )
+      if (notice.toast && client.sidebar.toastVisible(notice.toast))
+        client.sidebar.toastUpdate(notice.toast, { title: text })
+      return
+    }
+    this.recentKills = [{ id: notice.id, text, at: notice.diedAt }, ...this.recentKills].slice(0, 5)
     const mode = this.killNotice
     if (mode === 'Toast' || mode === 'Both')
-      client.sidebar.toast({ type: 'info', title: text, duration: 6_000 })
+      notice.toast = client.sidebar.toast({ type: 'info', title: text, duration: 6_000 })
     if (mode === 'In-game notification' || mode === 'Both') {
       this.clearNotification()
       const { dispose } = this.utils.text.display({

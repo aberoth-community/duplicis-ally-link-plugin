@@ -77,7 +77,15 @@ ever deleted from allies' lists.
 
 When Auto Marker marks a boss killed, allies get a notice such as "Tester marked Shaman killed
 in Wolf Cave, the white realm." **Notify of allies' boss kills** chooses a toast, an in-game
-notification, both or neither. When several allies mark the same kill, you are told once.
+notification, both or neither.
+
+When several allies see the same boss die, you are told once. Reports of the same boss in the
+same realm whose deaths were within 30 seconds of each other count as one kill, however late
+each ally marked it. Auto Marker can wait up to a minute for an answer about which boss or where.
+A report that leaves out the area or which of several bosses it was matches one that has them,
+and a later report that adds them updates the notice. Two different areas, or a 1st and a 2nd
+Shaman, stay separate kills. A kill you marked yourself shows only Auto Marker's own
+notification.
 
 ## Privacy
 

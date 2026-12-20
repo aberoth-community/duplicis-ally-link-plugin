@@ -89,7 +89,7 @@
       <section>
         <h3>Recent boss kills</h3>
         <ul class="kills">
-          {#each plugin.recentKills as kill (kill.at)}
+          {#each plugin.recentKills as kill (kill.id)}
             <li>{kill.text} <span class="detail">{ago(kill.at)}</span></li>
           {/each}
         </ul>
