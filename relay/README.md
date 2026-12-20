@@ -1,12 +1,15 @@
 # Setting up an Ally Link relay on Cloudflare
 
 Ally Link clients talk to each other through a small relay: a Cloudflare Worker that passes each
-member's messages on to the rest of the alliance. One person sets it up once, for free, and
-shares its address with the alliance. This takes about ten minutes.
+member's messages on to the rest of their room. One person, the relay's owner, sets it up once
+for free, creates a numbered room with a passcode for each alliance, and gives each alliance its
+room number and passcode. This takes about fifteen minutes.
 
-The relay cannot read what allies share. Every message is encrypted in the client with a key
-made from the alliance passphrase, which never leaves the client. The relay sees only a room ID
-made from the passphrase, how many members are connected, and how often they send.
+Only rooms the owner creates exist. The relay refuses anyone who asks for another room number or
+gives the wrong passcode, so nobody else can run their own rooms on your relay. Members never
+send the passcode itself: a hash of it lets them in, and every message is encrypted with a key
+made from it. Only people who know the passcode, including the owner who set it, can read a
+room.
 
 You need a free Cloudflare account: sign up at <https://dash.cloudflare.com/sign-up>. No card
 is needed for the Workers Free plan. Then deploy from GitHub in the browser, or from your
@@ -92,24 +95,77 @@ download of the repository. Open a terminal in the `relay` folder, then:
 
 That address is your alliance's **relay address**.
 
-## Connect your alliance
+## Create rooms
 
-Each member, in Duplicis:
+Rooms live in the relay's D1 database, which Cloudflare created with the first deploy. Until you
+create a room, the relay refuses everyone.
+
+1. In the Cloudflare dashboard, open **Workers & Pages → ally-link → Settings → Bindings**, and
+   select the `ALLY_DB` database. (It is also listed under **Storage & databases → D1 SQL
+   database**, with a name starting with `ally-link`.)
+2. Open its **Console** tab.
+3. Choose a passcode: a long phrase, such as five or six unrelated words. Anyone who knows the
+   relay address, room number and passcode can join and read the room.
+4. Paste this, with your passcode, and select **Execute**:
+
+   ```sql
+   CREATE TABLE IF NOT EXISTS rooms (
+     id INTEGER PRIMARY KEY,
+     name TEXT NOT NULL DEFAULT '',
+     passcode TEXT NOT NULL,
+     enabled INTEGER NOT NULL DEFAULT 1,
+     max_peers INTEGER
+   );
+   INSERT INTO rooms (id, name, passcode) VALUES (0, 'Our alliance', 'your long passcode here');
+   ```
+
+   The relay creates the table on its own too, so `CREATE TABLE` only matters the first time.
+   Room `0` is the room Ally Link uses unless a member picks another number.
+
+Managing rooms, in the same console:
+
+| To                                 | Run                                                               |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| Add a room for another alliance    | `INSERT INTO rooms (id, name, passcode) VALUES (1, 'Name', '…');` |
+| Change a passcode                  | `UPDATE rooms SET passcode = '…' WHERE id = 0;`                   |
+| Turn a room off, or back on        | `UPDATE rooms SET enabled = 0 WHERE id = 0;` (`1` to turn on)     |
+| Limit how many can connect at once | `UPDATE rooms SET max_peers = 20 WHERE id = 0;` (empty: 50)       |
+| Remove a room                      | `DELETE FROM rooms WHERE id = 1;`                                 |
+| See the rooms                      | `SELECT id, name, enabled, max_peers FROM rooms;`                 |
+
+Changes apply to new connections within a minute. Members already connected stay until they
+next reconnect, such as when they restart the client.
+
+A passcode is stored as you type it, so anyone with access to your Cloudflare account can read
+it, and with it the room. Room numbers can be any whole number from 0 to 999999999.
+
+## Connect members
+
+Give each alliance its room number and passcode privately, never in a public channel. Each
+member, in Duplicis:
 
 1. Installs and turns on **Ally Link** in Settings.
 2. Under **Settings → Ally Link**, enters:
    - **Relay address**: the address from your deploy.
-   - **Alliance passphrase**: the same passphrase for everyone. Use a long phrase that only the
-     alliance knows, such as five or six unrelated words. Anyone with the relay address and
-     the passphrase can join and read what is shared.
-3. Opens the Ally Link sidebar. It should say **Connected**, and list allies as they connect.
+   - **Room**: the room number, `0` unless you gave them another.
+   - **Room passcode**: the room's passcode, exactly as stored, including capitals and spaces.
+3. Opens the Ally Link sidebar. It should say **Connected to room 0**, and list allies as they
+   connect.
 
-To change who can read the alliance's data, choose a new passphrase and share it only with
-current members. Everyone who keeps the old one stays in the old room, alone.
+If the relay refuses them, the sidebar says why and stops trying until they change a setting or
+select **Reconnect**:
 
-Several alliances can share one relay: each passphrase is its own room. A relay serves any
-passphrase, so share its address only with people you trust not to use it heavily; see
-[Costs](#costs).
+| Sidebar says                                 | Fix                                          |
+| -------------------------------------------- | -------------------------------------------- |
+| The passcode is wrong for this room.         | Check the passcode against the room's row.   |
+| This room number is not set up on the relay. | Create the room, or check the room number.   |
+| This room is turned off on the relay.        | `UPDATE rooms SET enabled = 1 WHERE id = …;` |
+
+To lock out former members, change the room's passcode and give the new one only to current
+members.
+
+Refusing a stranger costs one Worker request against the free 100,000 a day, so share the relay
+address with your alliances rather than publicly; see [Costs](#costs).
 
 ## Requirements
 
@@ -146,7 +202,7 @@ ally-link → Metrics** in the Cloudflare dashboard. If an alliance needs more, 
 
 | Variable            | Default  | Meaning                                                                         |
 | ------------------- | -------- | ------------------------------------------------------------------------------- |
-| `MAX_PEERS`         | `50`     | Most members connected to one alliance room at a time.                          |
+| `MAX_PEERS`         | `50`     | Most members connected to one room at a time, unless its `max_peers` is set.    |
 | `MAX_MESSAGE_BYTES` | `262144` | Largest message the relay passes on. Larger ones close the sender's connection. |
 
 The relay also limits each member to 20 messages a second, with bursts of up to 60. To rename
@@ -159,8 +215,15 @@ it.
 npm run dev
 ```
 
-This runs the relay at `http://127.0.0.1:8787`. Enter that as the relay address in a development
-build of Duplicis (`pnpm start`).
+This runs the relay at `http://127.0.0.1:8787`, with its own local database. Create a room in it
+from another terminal in the `relay` folder:
+
+```sh
+npx wrangler d1 execute ALLY_DB --local --command "CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', passcode TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, max_peers INTEGER); INSERT INTO rooms (id, name, passcode) VALUES (0, 'Test', 'test passcode');"
+```
+
+Then enter `http://127.0.0.1:8787`, room `0` and that passcode in a development build of
+Duplicis (`pnpm start`).
 
 ## Update or remove
 
@@ -171,14 +234,19 @@ build of Duplicis (`pnpm start`).
 
 ## How it works
 
-Clients connect with a WebSocket to `/rooms/<room ID>?peer=<connection ID>`. The room ID is 64
-hex digits, derived with the encryption key from the passphrase (PBKDF2-SHA-256). Each room is a
-Durable Object that accepts members with the WebSocket Hibernation API and:
+Clients connect with a WebSocket to `/rooms/<room number>?peer=<connection ID>`, offering the
+subprotocols `ally-link.v1` and `auth.<hash>`. The hash is SHA-256 of
+`duplicis-ally-link:auth:v2:<room>:<passcode>`. The Worker looks the room up in D1 (remembering
+it for a minute), hashes the stored passcode the same way, and compares the two in constant
+time. A missing room, wrong passcode or room turned off completes the handshake only to close
+it with code 4404, 4401 or 4403, so the client can say why. Otherwise the connection goes on to
+the room's Durable Object, which accepts members with the WebSocket Hibernation API and:
 
 - sends every binary frame a member sends to every other member of the room, unchanged;
 - tells members in text frames who is connected when they join (`welcome`), and when others
   `join` or `leave`;
 - answers the keep-alive text `ping` with `pong` without waking.
 
-Binary frames are a 12-byte IV followed by AES-GCM ciphertext of a JSON message. The relay never
-decrypts them. See `../src/protocol.ts` for the message format.
+Binary frames are a 12-byte IV followed by AES-GCM ciphertext of a JSON message, under a key
+derived from the passcode with PBKDF2-SHA-256 and a salt naming the room. The relay never decrypts
+them. See `../src/protocol.ts` for the message format.

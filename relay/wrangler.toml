@@ -7,7 +7,7 @@ compatibility_date = "2026-04-07"
 workers_dev = true
 
 [vars]
-# Most members connected to one alliance room at a time.
+# Most members connected to one room at a time, unless its row in the room list sets its own.
 MAX_PEERS = "50"
 # Largest message passed on, in bytes.
 MAX_MESSAGE_BYTES = "262144"
@@ -15,6 +15,11 @@ MAX_MESSAGE_BYTES = "262144"
 [[durable_objects.bindings]]
 name = "ALLY_ROOMS"
 class_name = "AllyRoom"
+
+# The room list: numbered rooms and their passcodes. Wrangler creates this database on the first
+# deploy (no ID needed), and the relay creates its table on first use.
+[[d1_databases]]
+binding = "ALLY_DB"
 
 # SQLite-backed Durable Objects are the kind available on the Workers Free plan.
 [[migrations]]

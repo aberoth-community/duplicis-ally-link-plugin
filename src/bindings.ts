@@ -9,6 +9,8 @@ export const defaultInterval = 1_000
 export const minInterval = 250
 export const maxInterval = 5_000
 export const defaultHpColor = '#ff6666'
+/** The relay accepts room numbers of up to nine digits. */
+export const maxRoom = 999_999_999
 
 export function bindings(plugin: Duplicis.Plugin) {
   return {
@@ -20,12 +22,21 @@ export function bindings(plugin: Duplicis.Plugin) {
         'The address of your alliance’s Ally Link relay on Cloudflare. Everyone in the alliance uses the same one.',
       ),
     }),
-    passphrase: plugin.config('alliance_passphrase', 'text', {
-      default: '',
-      placeholder: 'A long phrase only your alliance knows',
+    room: plugin.config('room_id', 'int', {
+      default: 0,
+      min: 0,
+      max: maxRoom,
       i18n: en(
-        'Alliance passphrase',
-        'Everyone in the alliance enters the same passphrase. It never leaves your client: it encrypts what you share and picks your alliance’s room on the relay.',
+        'Room',
+        'The number of your alliance’s room on the relay. The relay’s owner sets up each room with its passcode.',
+      ),
+    }),
+    passcode: plugin.config('room_passcode', 'text', {
+      default: '',
+      placeholder: 'The passcode for your room',
+      i18n: en(
+        'Room passcode',
+        'The passcode the relay’s owner set for your room. It never leaves your client: a hash of it lets you in, and it encrypts what you share.',
       ),
     }),
     connect: plugin.config('connect', 'bool', {

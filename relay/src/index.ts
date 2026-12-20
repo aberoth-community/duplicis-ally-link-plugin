@@ -1,33 +1,125 @@
 /**
- * Ally Link relay: one room per alliance, which passes each member's encrypted messages to the
- * others. Rooms are Durable Objects using the WebSocket Hibernation API, so a quiet room costs
+ * Ally Link relay: numbered rooms, each with a passcode set by the relay's owner, which pass each
+ * member's encrypted messages to the others. Rooms are listed in a D1 database; a connection to a
+ * room that is not listed, is turned off, or comes without its passcode is refused before a room
+ * is created. Rooms are Durable Objects using the WebSocket Hibernation API, so a quiet room costs
  * nothing while its members stay connected.
  *
- * The relay never sees an alliance's passphrase or what members send. Clients derive the room ID
- * and an AES-GCM key from the passphrase; the room ID is all that reaches the relay, and every
- * binary frame is sealed with the key. Text frames are the relay's own notices.
+ * Clients never send the passcode itself. They send a hash of it, which the relay compares with
+ * its own hash of the stored passcode, and they encrypt every message with a key stretched from
+ * it. Binary frames are those sealed messages, which the relay passes on unread; text frames are
+ * the relay's own notices.
  */
 import { DurableObject } from 'cloudflare:workers'
 
 export interface Env {
   ALLY_ROOMS: DurableObjectNamespace<AllyRoom>
-  /** Most members connected to one room at a time. */
+  /** The room list. Created on first deploy; the table is created on first use. */
+  ALLY_DB: D1Database
+  /** Most members connected to one room at a time, unless its row sets its own. */
   MAX_PEERS?: string
   /** Largest message the relay passes on, in bytes. */
   MAX_MESSAGE_BYTES?: string
 }
 
-const roomPath = /^\/rooms\/([0-9a-f]{64})\/?$/
+/** The subprotocol clients and the relay agree on. Clients also send `auth.<hash>`. */
+const protocol = 'ally-link.v1'
+const roomPath = /^\/rooms\/(\d{1,9})\/?$/
 const peerPattern = /^[A-Za-z0-9_-]{1,64}$/
+const authPattern = /^auth\.([0-9a-f]{64})$/
 /** Messages a member may send per second, and how many may build up for a burst. */
 const ratePerSecond = 20
 const burst = 60
+/** How long a room's row is remembered before it is read again. */
+const roomCacheMs = 60_000
+
+/** Close codes a refused client is told, so it can say why and stop retrying. */
+const refusals = {
+  wrongPasscode: { code: 4401, reason: 'Wrong passcode for this room' },
+  disabled: { code: 4403, reason: 'This room is turned off' },
+  unknownRoom: { code: 4404, reason: 'No such room on this relay' },
+} as const
 
 type Attachment = { peer: string }
+type Room = { token: string; enabled: boolean; maxPeers?: number }
 
-function number(value: string | undefined, fallback: number) {
+function number(value: string | number | null | undefined, fallback: number) {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function hex(bytes: ArrayBuffer): string {
+  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** What a client sends for a room's passcode. Kept in step with the plugin's crypto. */
+async function authToken(room: number, passcode: string): Promise<string> {
+  const text = `duplicis-ally-link:auth:v2:${room}:${passcode.normalize('NFC')}`
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+}
+
+function sameToken(a: string, b: string): boolean {
+  const left = new TextEncoder().encode(a)
+  const right = new TextEncoder().encode(b)
+  return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right)
+}
+
+let schema: Promise<unknown> | undefined
+const rooms = new Map<number, { room: Room | null; at: number }>()
+
+/** Create the room table the first time this copy of the Worker needs it. */
+function ensureSchema(db: D1Database) {
+  schema ??= db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS rooms (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        passcode TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        max_peers INTEGER
+      )`,
+    )
+    .run()
+    .catch((error) => {
+      schema = undefined
+      throw error
+    })
+  return schema
+}
+
+/** A room's row, remembered for a minute so connections do not each read the database. */
+async function findRoom(db: D1Database, id: number): Promise<Room | null> {
+  const cached = rooms.get(id)
+  if (cached && Date.now() - cached.at < roomCacheMs) return cached.room
+  await ensureSchema(db)
+  const row = await db
+    .prepare('SELECT passcode, enabled, max_peers FROM rooms WHERE id = ?')
+    .bind(id)
+    .first<{ passcode: string; enabled: number; max_peers: number | null }>()
+  const room: Room | null = row
+    ? {
+        token: await authToken(id, String(row.passcode)),
+        enabled: !!row.enabled,
+        ...(row.max_peers ? { maxPeers: row.max_peers } : {}),
+      }
+    : null
+  rooms.set(id, { room, at: Date.now() })
+  return room
+}
+
+/**
+ * Complete the WebSocket handshake only to close it with a reason. A refused HTTP upgrade
+ * reaches browser code as a bare failure, while a close code tells the client why.
+ */
+function refuse({ code, reason }: { code: number; reason: string }): Response {
+  const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
+  server.accept()
+  server.close(code, reason)
+  return new Response(null, {
+    status: 101,
+    webSocket: client,
+    headers: { 'Sec-WebSocket-Protocol': protocol },
+  })
 }
 
 export default {
@@ -43,7 +135,24 @@ export default {
       return new Response('Connect with a WebSocket.\n', { status: 426 })
     if (!peerPattern.test(url.searchParams.get('peer') ?? ''))
       return new Response('Missing or invalid peer.\n', { status: 400 })
-    return env.ALLY_ROOMS.getByName(match[1]!).fetch(request)
+    const offered = (request.headers.get('Sec-WebSocket-Protocol') ?? '')
+      .split(',')
+      .map((item) => item.trim())
+    if (!offered.includes(protocol))
+      return new Response('Update Ally Link to connect to this relay.\n', { status: 400 })
+    const token = offered.map((item) => authPattern.exec(item)?.[1]).find(Boolean)
+
+    const id = Number(match[1])
+    const room = await findRoom(env.ALLY_DB, id)
+    if (!room) return refuse(refusals.unknownRoom)
+    if (!token || !sameToken(token, room.token)) return refuse(refusals.wrongPasscode)
+    if (!room.enabled) return refuse(refusals.disabled)
+    const forwarded = new Request(request)
+    forwarded.headers.set(
+      'X-Ally-Max-Peers',
+      String(number(room.maxPeers, number(env.MAX_PEERS, 50))),
+    )
+    return env.ALLY_ROOMS.getByName(`room:${id}`).fetch(forwarded)
   },
 } satisfies ExportedHandler<Env>
 
@@ -60,15 +169,19 @@ export class AllyRoom extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     const peer = new URL(request.url).searchParams.get('peer')!
     const others = this.ctx.getWebSockets()
-    if (others.length >= number(this.env.MAX_PEERS, 50))
-      return new Response('This alliance room is full.\n', { status: 503 })
+    if (others.length >= number(request.headers.get('X-Ally-Max-Peers'), 50))
+      return new Response('This room is full.\n', { status: 503 })
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
     this.ctx.acceptWebSocket(server)
     server.serializeAttachment({ peer } satisfies Attachment)
     const peers = others.flatMap((socket) => this.peerOf(socket) ?? [])
     server.send(JSON.stringify({ type: 'welcome', peers }))
     this.broadcast(JSON.stringify({ type: 'join', peer }), server)
-    return new Response(null, { status: 101, webSocket: client })
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: { 'Sec-WebSocket-Protocol': protocol },
+    })
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {

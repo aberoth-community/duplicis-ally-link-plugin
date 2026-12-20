@@ -1,8 +1,8 @@
 # Ally Link for Duplicis
 
 Share what your client sees with your alliance, and see what they share. Ally Link connects
-members through a free relay on Cloudflare and keeps everything encrypted with a passphrase
-only the alliance knows.
+members through a free relay on Cloudflare, in a room only the relay's owner can create, and
+keeps everything encrypted with that room's passcode.
 
 What it can share:
 
@@ -23,9 +23,10 @@ turned off, and the sidebar lists which it found.
 
 ## Getting started
 
-1. One member sets up a relay: follow [relay/README.md](relay/README.md). It is free.
-2. Everyone enters the same **Relay address** and **Alliance passphrase** in **Settings → Ally
-   Link**.
+1. One member sets up a relay and creates a room with a passcode: follow
+   [relay/README.md](relay/README.md). It is free.
+2. Everyone enters the same **Relay address**, **Room** (`0` unless told otherwise) and **Room
+   passcode** in **Settings → Ally Link**.
 3. The Ally Link sidebar shows the link's status, the allies connected, the area each is in,
    their HP and recent boss kills.
 
@@ -81,11 +82,13 @@ notification, both or neither. When several allies mark the same kill, you are t
 
 ## Privacy
 
-- Your passphrase never leaves your client. Messages are encrypted with AES-GCM using a key
-  derived from it; the relay sees only a room ID derived from it, and cannot read or alter what
-  you share.
-- Anyone with the relay address and passphrase can join and read everything shared. Use a long
-  passphrase and change it when members leave.
+- Your passcode never leaves your client. A hash of it lets you into the room, and messages are
+  encrypted with AES-GCM using a key derived from it, so the relay passes them on without
+  reading or altering them.
+- The relay's owner stores each room's passcode, so they, or anyone with access to their
+  Cloudflare account, could read that room. Nobody else can.
+- Anyone with the relay address, room number and passcode can join and read everything shared.
+  Rooms should have long passcodes, changed when members leave.
 - Sharing what you see, or a detect reading, also tells allies where you are.
 
 ## Settings
@@ -93,7 +96,8 @@ notification, both or neither. When several allies mark the same kill, you are t
 | Setting                            | Default | Notes                                                             |
 | ---------------------------------- | ------- | ----------------------------------------------------------------- |
 | Relay address                      | —       | From your relay's setup.                                          |
-| Alliance passphrase                | —       | At least 8 characters; longer is safer.                           |
+| Room                               | 0       | The room number the relay's owner gave you.                       |
+| Room passcode                      | —       | The room's passcode, exactly as the relay's owner set it.         |
 | Connect to your alliance           | On      | Turn off to stop sharing and receiving.                           |
 | Update interval (ms)               | 1000    | 250–5000. How often changing position, sightings and HP are sent. |
 | Share your position                | On      |                                                                   |
@@ -139,7 +143,7 @@ To try it with one client, run the relay locally (`npm run dev` in `relay`) and 
 pretend ally that shares back and prints what your client sends:
 
 ```sh
-pnpm fake-ally -- --relay http://127.0.0.1:8787 --passphrase "your test phrase" --name Bob
+pnpm fake-ally -- --relay http://127.0.0.1:8787 --room 0 --passcode "test passcode" --name Bob
 ```
 
 Its unit tests live in Duplicis at `test/unit/ally-link.test.ts`, with Map's sighting merge in

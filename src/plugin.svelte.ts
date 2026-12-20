@@ -7,6 +7,7 @@ import {
   defaultInterval,
   killNotices,
   maxInterval,
+  maxRoom,
   minInterval,
 } from './bindings'
 import { RelayConnection, roomUrl, type LinkStatus, type RelayNotice } from './connection'
@@ -75,7 +76,6 @@ const staleMs = 30_000
 const maxFrameBytes = 240 * 1024
 /** Settings are typed a key at a time; wait for a pause before reconnecting. */
 const restartDelayMs = 800
-export const minPassphrase = 8
 
 const flagKeys = [
   'sharePosition',
@@ -113,6 +113,8 @@ export class AllyLinkPlugin extends Plugin {
   setupHint = $state('')
   allies = $state.raw<readonly AllySummary[]>([])
   recentKills = $state.raw<readonly KillRecord[]>([])
+  /** The room connected to, for the sidebar. */
+  roomNumber = $state(0)
   /** Which plugins were found to share data from and show it in. */
   found = $state.raw({ map: false, hp: false, champions: false, autoMarker: false })
 
@@ -135,7 +137,8 @@ export class AllyLinkPlugin extends Plugin {
     receiveAccounts: true,
   }
   private relay = ''
-  private passphrase = ''
+  private room = 0
+  private passcode = ''
   private connectEnabled = true
   private interval = defaultInterval
   private hpAlignment: HpLabelOptions['alignment'] = 'default'
@@ -203,8 +206,12 @@ export class AllyLinkPlugin extends Plugin {
       this.relay = value.trim()
       this.scheduleRestart()
     })
-    await this.watch(this.bind.passphrase, (value) => {
-      this.passphrase = value
+    await this.watch(this.bind.room, (value) => {
+      this.room = Number.isSafeInteger(value) ? Math.min(maxRoom, Math.max(0, value)) : 0
+      this.scheduleRestart()
+    })
+    await this.watch(this.bind.passcode, (value) => {
+      this.passcode = value
       this.scheduleRestart()
     })
     await this.watch(this.bind.connect, (value) => {
@@ -318,19 +325,17 @@ export class AllyLinkPlugin extends Plugin {
     this.setupHint = ''
     if (!this.running) return
     if (!this.connectEnabled) return void (this.setupHint = 'Connecting is turned off in settings.')
-    if (!this.relay || !this.passphrase)
+    if (!this.relay || !this.passcode.trim())
       return void (this.setupHint =
-        'Enter your alliance’s relay address and passphrase in Ally Link’s settings.')
-    if (this.passphrase.trim().length < minPassphrase)
-      return void (this.setupHint = `Use a passphrase of at least ${minPassphrase} characters.`)
+        'Enter the relay address, room and room passcode in Ally Link’s settings.')
     this.status = 'connecting'
     this.statusDetail = ''
     let keys: LinkKeys
     try {
-      keys = await deriveKeys(this.passphrase)
+      keys = await deriveKeys(this.room, this.passcode)
     } catch {
       this.status = 'off'
-      return void (this.setupHint = 'Could not prepare encryption for the passphrase.')
+      return void (this.setupHint = 'Could not prepare encryption for the passcode.')
     }
     if (generation !== this.linkGeneration || !this.running) return
     this.peerId = crypto.randomUUID()
@@ -340,7 +345,8 @@ export class AllyLinkPlugin extends Plugin {
       return void (this.setupHint = 'The relay address must start with https:// or wss://.')
     }
     this.keys = keys
-    this.connection = new RelayConnection(url, {
+    this.roomNumber = keys.room
+    this.connection = new RelayConnection(url, keys.token, {
       status: (status, detail) => {
         if (generation !== this.linkGeneration) return
         this.status = status

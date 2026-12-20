@@ -1,18 +1,19 @@
 /**
- * End-to-end encryption between allies. The alliance passphrase never leaves the client: it is
- * stretched into an AES-GCM key, which seals every message, and a room ID, which is all the relay
- * sees. Anyone who runs the relay can tell how many allies are connected and when they send, but
- * cannot read or forge what they send.
+ * Encryption and admission for a room. The room's passcode never leaves the client. A hash of it
+ * proves to the relay that the client may join, and a key stretched from it seals every message,
+ * so the relay passes messages on without reading them. Whoever runs the relay keeps the
+ * passcodes in its room list, so they could read their own rooms; nobody else can.
  */
 
-const salt = new TextEncoder().encode('duplicis-ally-link:v1')
-/** PBKDF2 rounds. Slows guessing a weak passphrase from a room ID. */
+/** PBKDF2 rounds. Slows guessing a weak passcode from captured messages. */
 export const iterations = 310_000
 const ivBytes = 12
 
 export interface LinkKeys {
-  /** 64 hex digits naming the alliance's room on the relay. */
-  readonly room: string
+  /** The room's number on the relay. */
+  readonly room: number
+  /** Sent to the relay as `auth.<token>` to join the room. */
+  readonly token: string
   readonly key: CryptoKey
 }
 
@@ -20,27 +21,36 @@ function hex(bytes: ArrayBuffer): string {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** Everyone who enters the same passphrase gets the same room and key. */
-export async function deriveKeys(passphrase: string): Promise<LinkKeys> {
+/** What joins a room. The relay hashes its stored passcode the same way. */
+export async function authToken(room: number, passcode: string): Promise<string> {
+  const text = `duplicis-ally-link:auth:v2:${room}:${passcode.normalize('NFC')}`
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+}
+
+/** Everyone who enters the same room and passcode gets the same token and key. */
+export async function deriveKeys(room: number, passcode: string): Promise<LinkKeys> {
   const material = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(passphrase.normalize('NFC')),
+    new TextEncoder().encode(passcode.normalize('NFC')),
     'PBKDF2',
     false,
     ['deriveBits'],
   )
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      salt: new TextEncoder().encode(`duplicis-ally-link:key:v2:${room}`),
+      iterations,
+    },
     material,
-    512,
+    256,
   )
-  const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), { name: 'AES-GCM' }, false, [
+  const key = await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, [
     'encrypt',
     'decrypt',
   ])
-  // Hashing the other half keeps the room ID from revealing anything about the key.
-  const room = hex(await crypto.subtle.digest('SHA-256', bits.slice(32)))
-  return { room, key }
+  return { room, token: await authToken(room, passcode), key }
 }
 
 /** Encrypt a message as a 12-byte IV followed by the AES-GCM ciphertext. */

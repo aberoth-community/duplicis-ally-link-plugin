@@ -1,4 +1,17 @@
-export type LinkStatus = 'off' | 'connecting' | 'connected' | 'retrying'
+export type LinkStatus = 'off' | 'connecting' | 'connected' | 'retrying' | 'refused'
+
+/** The subprotocol the relay speaks. The room's passcode hash goes alongside as `auth.<hash>`. */
+export const protocol = 'ally-link.v1'
+
+/**
+ * Close codes the relay refuses a room with. Retrying cannot help until settings change, so the
+ * connection stops and says why.
+ */
+export const refusals: Readonly<Record<number, string>> = {
+  4401: 'The passcode is wrong for this room.',
+  4403: 'This room is turned off on the relay.',
+  4404: 'This room number is not set up on the relay.',
+}
 
 /** What the relay itself says, in text frames. Allies' messages arrive as binary frames. */
 export type RelayNotice =
@@ -22,7 +35,7 @@ const lastRetryMs = 30_000
  * The WebSocket address of an alliance's room on a relay. Accepts the relay's https or wss
  * address, with or without a trailing slash. Undefined when it is not a web address.
  */
-export function roomUrl(relay: string, room: string, peer: string): string | undefined {
+export function roomUrl(relay: string, room: number, peer: string): string | undefined {
   let url: URL
   try {
     url = new URL(relay.trim())
@@ -69,6 +82,7 @@ export class RelayConnection {
 
   constructor(
     private readonly url: string,
+    private readonly token: string,
     private readonly handlers: RelayHandlers,
   ) {}
 
@@ -115,7 +129,7 @@ export class RelayConnection {
     this.handlers.status('connecting')
     let socket: WebSocket
     try {
-      socket = new WebSocket(this.url)
+      socket = new WebSocket(this.url, [protocol, `auth.${this.token}`])
     } catch (error) {
       this.retry(error instanceof Error ? error.message : 'The relay address was refused.')
       return
@@ -141,6 +155,13 @@ export class RelayConnection {
       if (this.socket !== socket) return
       this.socket = undefined
       clearInterval(this.keepAlive)
+      const refusal = refusals[code]
+      if (refusal) {
+        this.stopped = true
+        clearTimeout(this.retryTimer)
+        this.handlers.status('refused', refusal)
+        return
+      }
       this.retry(
         reason || (code === 1006 ? 'The relay could not be reached.' : `Closed (${code}).`),
       )

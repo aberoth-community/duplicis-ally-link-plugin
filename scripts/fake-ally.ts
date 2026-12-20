@@ -4,9 +4,9 @@
  * echoes your own sightings without their screen-edge flag, and reports HP. Type a command and
  * press Enter to send an event.
  *
- *   pnpm fake-ally -- --relay http://127.0.0.1:8787 --passphrase "our alliance phrase" --name Bob
+ *   pnpm fake-ally -- --relay http://127.0.0.1:8787 --room 0 --passcode "our room passcode" --name Bob
  *
- * Options: --relay, --passphrase, --name (the ally's character name; use a name tag on your
+ * Options: --relay, --room (default 0), --passcode, --name (the ally's character name; use a name tag on your
  * screen to see HP labels), --quiet (do not print what your client sends).
  */
 import { createInterface } from 'node:readline'
@@ -24,11 +24,12 @@ function option(name: string, fallback?: string): string {
 }
 
 const relay = option('relay', 'http://127.0.0.1:8787')
-const passphrase = option('passphrase')
+const room = Number(option('room', '0'))
+const passcode = option('passcode')
 const name = option('name', 'Fakeally')
 const quiet = process.argv.includes('--quiet')
 
-const keys = await deriveKeys(passphrase)
+const keys = await deriveKeys(room, passcode)
 const peer = `fake-${Math.random().toString(36).slice(2, 10)}`
 let seq = 0
 /** What the real client last shared. */
@@ -36,7 +37,7 @@ let yourView: ViewSection | undefined
 let yourSightings: readonly Sighting[] = []
 let hp = 40
 
-const connection = new RelayConnection(roomUrl(relay, keys.room, peer)!, {
+const connection = new RelayConnection(roomUrl(relay, keys.room, peer)!, keys.token, {
   status: (status, detail) => console.log(`[link] ${status}${detail ? `: ${detail}` : ''}`),
   open: () => {
     void send({ hello: true })
@@ -44,7 +45,7 @@ const connection = new RelayConnection(roomUrl(relay, keys.room, peer)!, {
   },
   frame: async (data) => {
     const message = parseMessage(await open(keys.key, data))
-    if (!message) return console.log('[in] a frame this passphrase cannot read')
+    if (!message) return console.log('[in] a frame this passcode cannot read')
     if (message.view !== undefined) yourView = message.view ?? undefined
     if (message.sightings !== undefined) yourSightings = message.sightings?.list ?? []
     if (message.hello) tick(true)

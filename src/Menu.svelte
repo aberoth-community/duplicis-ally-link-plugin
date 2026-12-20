@@ -10,6 +10,7 @@
       connecting: 'Connecting…',
       connected: 'Connected',
       retrying: 'Reconnecting…',
+      refused: 'Refused by the relay',
     }[plugin.status],
   )
   const sources = $derived([
@@ -39,7 +40,9 @@
   <div class="ally-link">
     <section>
       <p class="status" data-status={plugin.status} role="status">
-        <span class="dot" aria-hidden="true"></span>{statusText}
+        <span class="dot" aria-hidden="true"></span>{statusText}{plugin.status === 'connected'
+          ? ` to room ${plugin.roomNumber}`
+          : ''}
       </p>
       {#if plugin.setupHint}<p class="hint">{plugin.setupHint}</p>{/if}
       {#if plugin.statusDetail && plugin.status !== 'connected'}
@@ -78,7 +81,7 @@
           {/each}
         </ul>
       {:else if plugin.status === 'connected'}
-        <p class="hint">No allies are connected with this passphrase yet.</p>
+        <p class="hint">No allies are in this room yet.</p>
       {/if}
     </section>
 
@@ -179,6 +182,10 @@
 
   [data-status='connected'] .dot {
     background: #4ade80;
+  }
+
+  [data-status='refused'] .dot {
+    background: #f87171;
   }
 
   [data-status='connecting'] .dot,
