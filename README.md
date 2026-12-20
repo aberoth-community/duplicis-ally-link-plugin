@@ -39,8 +39,8 @@ Allies' map data follows **your** Map settings, as your own data does:
   hover-only options. An ally's sightings are ringed in green.
 - When you and an ally both see a character, your own sighting is kept, unless its name tag is
   held at the edge of your screen and the ally's is not. Then the ally's view places it better,
-  and it is drawn where they see it. Sightings are matched by name tag ID and, because IDs can
-  differ between clients, by name and place.
+  and it is drawn where they see it. Sightings are matched by name tag ID, which the server gives
+  every client alike, so two wolves side by side stay two.
 - **Pings** appear only while Map's pings are on, for Map's ping duration.
 - **Detect readings** appear only while Map's detect setting is on, with its duration, fading,
   colours and kinds. Readings of the same creature from you and your allies highlight where they
@@ -81,7 +81,9 @@ notification, both or neither.
 
 When several allies see the same boss die, you are told once. Reports of the same boss in the
 same realm whose deaths were within 30 seconds of each other count as one kill, however late
-each ally marked it. Auto Marker can wait up to a minute for an answer about which boss or where.
+each ally marked it. When both reports carry the boss's name tag ID, or else the death text's
+ID, those decide: the server gives every client the same IDs, so one ID is one death even if
+allies' maps placed it differently, and two Shamans dying together stay two kills. Auto Marker can wait up to a minute for an answer about which boss or where.
 A report that leaves out the area or which of several bosses it was matches one that has them,
 and a later report that adds them updates the notice. Two different areas, or a 1st and a 2nd
 Shaman, stay separate kills. A kill you marked yourself shows only Auto Marker's own

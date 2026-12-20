@@ -35,9 +35,9 @@ export interface HpLabel {
 }
 
 /**
- * Labels showing allies' health by their names. An ally is matched to a name tag by the text ID
- * they sent when it carries their name, otherwise by name alone: text IDs can differ between
- * clients.
+ * Labels showing allies' health by their names. An ally is matched to the name tag with the text
+ * ID they sent, which the server gives every client alike, when it carries their name, and
+ * otherwise by name alone, as when they sent no ID.
  */
 export function hpLabels(
   tags: readonly NameTag[],

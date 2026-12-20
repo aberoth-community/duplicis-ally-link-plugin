@@ -31,8 +31,11 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 /**
  * Whether two reports can be the same death: the same boss in the same realm, dying within
- * {@link sameKillMs}, with no detail that tells them apart. A report without the area or without
- * which of several boss it was matches one with them; two different areas or ordinals do not.
+ * {@link sameKillMs}. The server gives every client the same text IDs, so when both reports carry
+ * the boss's tag ID, or else the death text's ID, those decide: one ID is one death, even if
+ * the allies' maps placed it in different areas, and two IDs are two bosses dying together.
+ * Without IDs, as from clients that predate them, a report without the area or without which of
+ * several boss it was matches one with them, and two different areas or ordinals do not.
  */
 export function sameKill(
   a: KillSection,
@@ -42,6 +45,8 @@ export function sameKill(
 ): boolean {
   if (!same(a.boss, b.boss) || Math.abs(aDiedAt - bDiedAt) > sameKillMs) return false
   if (a.realm !== 'unknown' && b.realm !== 'unknown' && !same(a.realm, b.realm)) return false
+  if (a.tagId !== undefined && b.tagId !== undefined) return a.tagId === b.tagId
+  if (a.textId !== undefined && b.textId !== undefined) return a.textId === b.textId
   if (
     a.areas.length &&
     b.areas.length &&
@@ -58,6 +63,8 @@ function merge(kill: KillSection, other: KillSection): KillSection {
     realm: kill.realm === 'unknown' ? other.realm : kill.realm,
     areas: kill.areas.length ? kill.areas : other.areas,
     ...(kill.ordinal || other.ordinal ? { ordinal: kill.ordinal ?? other.ordinal } : {}),
+    ...((kill.tagId ?? other.tagId) !== undefined ? { tagId: kill.tagId ?? other.tagId } : {}),
+    ...((kill.textId ?? other.textId) !== undefined ? { textId: kill.textId ?? other.textId } : {}),
   }
 }
 

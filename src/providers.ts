@@ -84,6 +84,8 @@ export interface AutoMarkerProvider {
       areas: readonly string[]
       ordinal?: string
       at: number
+      tagId?: number
+      textId?: number
     }) => void,
   ): Unsubscribe
 }

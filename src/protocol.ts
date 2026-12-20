@@ -78,6 +78,13 @@ export interface KillSection {
    * sender's clock agreeing with the receiver's, so allies' reports of one death can be matched.
    */
   readonly ago?: number
+  /**
+   * The text ID of the boss's name tag, when it was shown. The server gives every client the same
+   * ID for a mob's tag, so reports with one ID are one death and reports with two are two.
+   */
+  readonly tagId?: number
+  /** The text ID of the death text drawn over the boss, shared by every client the same way. */
+  readonly textId?: number
 }
 
 /**
@@ -259,7 +266,16 @@ export function parseKill(value: unknown): KillSection | undefined {
     typeof data.ago === 'number' && Number.isFinite(data.ago) && data.ago >= 0
       ? data.ago
       : undefined
-  return defined({ boss, realm, areas, ordinal: text(data.ordinal, 8), at, ago })
+  return defined({
+    boss,
+    realm,
+    areas,
+    ordinal: text(data.ordinal, 8),
+    at,
+    ago,
+    tagId: textId(data.tagId),
+    textId: textId(data.textId),
+  })
 }
 
 function section<T>(

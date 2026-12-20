@@ -267,6 +267,8 @@ export class AllyLinkPlugin extends Plugin {
             areas: [...marked.areas],
             ...(marked.ordinal ? { ordinal: marked.ordinal } : {}),
             at: marked.at,
+            ...(marked.tagId !== undefined ? { tagId: marked.tagId } : {}),
+            ...(marked.textId !== undefined ? { textId: marked.textId } : {}),
           }
           // Allies' reports of a kill this client marked stay quiet.
           const { notice } = this.notices.note(kill, marked.at, this.characterName, true)
