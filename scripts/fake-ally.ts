@@ -2,7 +2,9 @@
  * A pretend ally for testing Ally Link with a single client. It joins the alliance room, prints
  * what your client shares, and shares back: it stands next to you in your area, sees a mob and
  * echoes your own sightings without their screen-edge flag, and reports HP. Type a command and
- * press Enter to send an event.
+ * press Enter to send an event, or `c` and a message to send it to the alliance chat. It stands on
+ * your realm, so your client draws it; `x` alerts that it is under attack, or cancels the alert, and
+ * `y` acknowledges your latest alert.
  *
  *   pnpm fake-ally -- --relay http://127.0.0.1:8787 --room "Our alliance" --passcode "our room passcode" --name Bob
  *
@@ -36,6 +38,10 @@ let seq = 0
 let yourView: ViewSection | undefined
 let yourSightings: readonly Sighting[] = []
 let hp = 40
+/** This fake ally's alert, while it can be cancelled. */
+let alertId: string | undefined
+/** The latest alert your client sent, and who sent it. */
+let yourAlert: { id: string; from: string } | undefined
 
 const connection = new RelayConnection(roomUrl(relay, keys.room, peer)!, keys.token, {
   status: (status, detail) => console.log(`[link] ${status}${detail ? `: ${detail}` : ''}`),
@@ -49,6 +55,10 @@ const connection = new RelayConnection(roomUrl(relay, keys.room, peer)!, keys.to
     if (message.view !== undefined) yourView = message.view ?? undefined
     if (message.sightings !== undefined) yourSightings = message.sightings?.list ?? []
     if (message.hello) tick(true)
+    for (const alert of message.alerts ?? [])
+      yourAlert = alert.cancel ? undefined : { id: alert.id, from: message.from }
+    for (const ack of message.acks ?? [])
+      if (ack.to === peer) console.log(`[ack] ${message.name ?? message.from} acknowledged`)
     if (!quiet) {
       const { v, from, seq, ...sections } = message
       console.log(`[in] ${message.name ?? from} #${seq}`, JSON.stringify(sections))
@@ -71,6 +81,7 @@ function tick(full = false) {
     return
   }
   const position = { x: at.x + 24, y: at.y }
+  const realm = yourView?.realm
   const mob: Sighting = {
     id: 999_999,
     kind: 'mob',
@@ -81,8 +92,8 @@ function tick(full = false) {
   }
   const echoed = yourSightings.map(({ edge: _edge, ...sighting }) => sighting)
   void send({
-    view: { area, layout: yourView?.layout, position },
-    sightings: { area, list: [mob, ...echoed] },
+    view: { area, realm, layout: yourView?.layout, position },
+    sightings: { area, realm, list: [mob, ...echoed] },
     hp: { current: hp, max: 40 },
   })
 }
@@ -90,21 +101,27 @@ function tick(full = false) {
 const timer = setInterval(() => tick(), 1_000)
 connection.start()
 
-console.log(`Joined as ${name}. Commands: p ping, d detect, k kill, a ally list, h hurt, q quit`)
+console.log(
+  `Joined as ${name}. Commands: p ping, d detect, k kill, a ally list, c <message> chat, x alert, y acknowledge, h hurt, q quit`,
+)
 const input = createInterface({ input: process.stdin })
 input.on('line', (line) => {
   const area = yourView?.area
   const at = yourView?.position ?? { x: 0, y: 0 }
+  const realm = yourView?.realm
+  const chat = /^c\s+(.+)$/.exec(line.trim())?.[1]
+  if (chat) return void send({ chat: [{ text: chat }] })
   switch (line.trim()) {
     case 'p':
       if (!area) return console.log('Your client has not shared an area yet.')
-      return void send({ pings: [{ area, x: at.x + 30, y: at.y + 30 }] })
+      return void send({ pings: [{ area, realm, x: at.x + 30, y: at.y + 30 }] })
     case 'd':
       if (!area) return console.log('Your client has not shared an area yet.')
       return void send({
         detects: [
           {
             area,
+            realm,
             origin: { x: at.x - 200, y: at.y },
             name: 'Deer',
             kind: 'mob',
@@ -129,6 +146,21 @@ input.on('line', (line) => {
           },
         ],
       })
+    case 'x':
+      if (alertId) {
+        void send({ alerts: [{ id: alertId, cancel: true }] })
+        alertId = undefined
+        return console.log('Alert cancelled.')
+      }
+      alertId = `alert-${Math.random().toString(36).slice(2, 10)}`
+      void send({
+        alerts: [{ id: alertId, ...(area ? { area } : {}), ...(realm ? { realm } : {}) }],
+      })
+      return console.log('Alert sent. Press x again to cancel it.')
+    case 'y':
+      if (!yourAlert) return console.log('Your client has not sent an alert.')
+      void send({ acks: [{ id: yourAlert.id, to: yourAlert.from }] })
+      return console.log('Acknowledged your alert.')
     case 'h':
       hp = hp > 5 ? hp - 5 : 40
       return console.log(`HP now ${hp}/40`)
@@ -138,6 +170,8 @@ input.on('line', (line) => {
       input.close()
       return process.exit(0)
     default:
-      console.log('Commands: p ping, d detect, k kill, a ally list, h hurt, q quit')
+      console.log(
+        'Commands: p ping, d detect, k kill, a ally list, c <message> chat, x alert, y acknowledge, h hurt, q quit',
+      )
   }
 })

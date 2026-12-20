@@ -1,5 +1,9 @@
 {
-  "access": ["Sidebar panel", "Shares through Map, Numeric HP, Auto Marker and Champions"],
+  "access": [
+    "Sidebar panel",
+    "Alliance tab in the chat window",
+    "Shares through Map, Numeric HP, Auto Marker and Champions"
+  ],
   "intro": [
     "Share what your client sees with your alliance, and see what they share: where everyone is, what they can see, map pings, detect creature readings, HP, boss kills and your ally and enemy lists.",
     "Everything goes through a relay one member sets up, in a room protected by a passcode, and is encrypted with that passcode."
@@ -19,7 +23,23 @@
         "Allies appear on your Map as green dots with their names, and what they see is drawn the way your own Map settings draw nearby characters.",
         "Allies’ pings and detect readings appear on your map. Readings of the same creature from you and your allies highlight where they overlap.",
         "An ally’s HP, such as **32/40**, appears by their name in the game.",
-        "You are told when an ally’s Auto Marker reports a boss kill. A kill seen by several allies is only reported once."
+        "You are told when an ally’s Auto Marker reports a boss kill. A kill seen by several allies is only reported once.",
+        "Each realm is a separate server, so allies’ positions, sightings, pings and readings only appear on maps showing their realm. Pick another realm under Map’s **Preview realm** to see allies there."
+      ]
+    },
+    {
+      "title": "Under attack",
+      "list": [
+        "Press **F8** (or your **Under attack key**) to alert your alliance that you are being attacked, with your area and realm.",
+        "Allies get a toast with **View**, which opens Map on your area and realm, and **Acknowledge**, which tells you they saw it. You get a notice listing who acknowledged.",
+        "Pressed it by mistake? Press it again to cancel the alert and close allies’ toasts."
+      ]
+    },
+    {
+      "title": "Alliance chat",
+      "list": [
+        "The chat window has an **Alliance** tab while Ally Link is on. What you type there goes only to your allies and is never said in the game.",
+        "When an ally sends a message you have not seen, the chat window’s sidebar icon shows a **!** until you open the Alliance tab."
       ]
     },
     {
@@ -153,6 +173,21 @@
       "name": "Notify of allies’ boss kills",
       "default": "Toast",
       "text": "How you are told an ally reported a boss kill: a toast, an in-game notification, both, or neither."
+    },
+    {
+      "name": "Under attack key",
+      "default": "F8",
+      "text": "Alerts your alliance that you are being attacked. Press it again to cancel the alert."
+    },
+    {
+      "name": "Show allies’ alerts for (seconds)",
+      "default": "60",
+      "text": "How long an ally’s alert stays on screen (5–600), unless you acknowledge or close it. It is also how long you can cancel your own."
+    },
+    {
+      "name": "Mark new alliance messages",
+      "default": "On",
+      "text": "Shows a ! on the chat window’s sidebar icon when an ally sends a message you have not seen."
     },
     {
       "name": "Merge allies’ ally and enemy lists",

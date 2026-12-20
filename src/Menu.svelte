@@ -22,6 +22,7 @@
     { name: 'Numeric HP', found: plugin.found.hp, shares: 'HP' },
     { name: 'Auto Marker', found: plugin.found.autoMarker, shares: 'boss kills' },
     { name: 'Champions', found: plugin.found.champions, shares: 'ally and enemy lists' },
+    { name: 'Chat Window', found: plugin.found.chatWindow, shares: 'alliance chat' },
   ])
 
   let now = $state(Date.now())
@@ -54,6 +55,20 @@
     </section>
 
     <section>
+      <h3>Under attack</h3>
+      <button
+        class={['btn', plugin.alertActive ? 'preset-tonal-surface' : 'preset-filled-error-500']}
+        type="button"
+        disabled={plugin.status !== 'connected' && !plugin.alertActive}
+        onclick={() => plugin.toggleAlert()}
+        >{plugin.alertActive ? 'Cancel alert' : 'Alert your alliance'}</button
+      >
+      <p class="hint">
+        Or press {plugin.alertKeyName}. Allies see where you are and can acknowledge it.
+      </p>
+    </section>
+
+    <section>
       <h3>Allies ({plugin.allies.length})</h3>
       {#if plugin.allies.length}
         <ul class="allies">
@@ -67,6 +82,12 @@
                 <span
                   >{ally.area ?? 'Area not shared'}{ally.area && !ally.located
                     ? ' (no position)'
+                    : ''}{ally.area
+                    ? ally.crossRealm
+                      ? ' · every realm'
+                      : ally.realm
+                        ? ` · ${ally.realm} realm`
+                        : ' · realm unknown, not drawn'
                     : ''}</span
                 >
                 <span>{ago(ally.seen)}</span>

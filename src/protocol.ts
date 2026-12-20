@@ -11,6 +11,39 @@ export type Edge = 'NW' | 'N' | 'NE' | 'W' | 'E' | 'SW' | 'S' | 'SE'
 export type Direction =
   'north' | 'northeast' | 'east' | 'southeast' | 'south' | 'southwest' | 'west' | 'northwest'
 
+/** Realms are separate servers: allies' map data is drawn only on the realm it came from. */
+export type Realm =
+  | 'white'
+  | 'black'
+  | 'green'
+  | 'red'
+  | 'purple'
+  | 'yellow'
+  | 'cyan'
+  | 'blue'
+  | 'arcane knowledge'
+  | 'arcane power'
+  | 'arcane life'
+
+export const realms: readonly Realm[] = [
+  'white',
+  'black',
+  'green',
+  'red',
+  'purple',
+  'yellow',
+  'cyan',
+  'blue',
+  'arcane knowledge',
+  'arcane power',
+  'arcane life',
+]
+
+/** A known realm, or undefined for anything else, including `unknown`. */
+export function readRealm(value: unknown): Realm | undefined {
+  return realms.includes(value as Realm) ? (value as Realm) : undefined
+}
+
 export interface Point {
   readonly x: number
   readonly y: number
@@ -25,6 +58,7 @@ export interface ViewSection {
   readonly id?: number
   /** The colour the sender's name is drawn in. */
   readonly color?: string
+  readonly realm?: Realm
 }
 
 export interface Sighting {
@@ -40,6 +74,7 @@ export interface Sighting {
 /** Everyone whose name tag is in the sender's view, placed in `area`. */
 export interface SightingsSection {
   readonly area: string
+  readonly realm?: Realm
   readonly list: readonly Sighting[]
 }
 
@@ -52,12 +87,14 @@ export interface HpSection {
 
 export interface PingSection {
   readonly area: string
+  readonly realm?: Realm
   readonly x: number
   readonly y: number
 }
 
 export interface DetectSection {
   readonly area: string
+  readonly realm?: Realm
   readonly origin: Point
   readonly name: string
   readonly kind: Kind
@@ -87,6 +124,27 @@ export interface KillSection {
   readonly textId?: number
 }
 
+/** The sender is being attacked, or, with `cancel`, takes back an alert sent by mistake. */
+export interface AlertSection {
+  /** The same for an alert and its cancellation, and for allies' acknowledgements of it. */
+  readonly id: string
+  readonly area?: string
+  readonly realm?: Realm
+  readonly cancel?: true
+}
+
+/** The sender saw an ally's alert. */
+export interface AckSection {
+  readonly id: string
+  /** The connection ID of the ally who sent the alert. */
+  readonly to: string
+}
+
+/** A message typed in the chat window's alliance tab. */
+export interface ChatSection {
+  readonly text: string
+}
+
 /**
  * One message. `undefined` sections are unchanged since the sender's last message, `null` ones
  * are no longer shared, and lists are events to act on once.
@@ -107,6 +165,9 @@ export interface Message {
   readonly pings?: readonly PingSection[]
   readonly detects?: readonly DetectSection[]
   readonly kills?: readonly KillSection[]
+  readonly chat?: readonly ChatSection[]
+  readonly alerts?: readonly AlertSection[]
+  readonly acks?: readonly AckSection[]
   /** Account list entries; Champions checks each one before merging. */
   readonly accounts?: readonly unknown[]
 }
@@ -117,6 +178,7 @@ export const limits = {
   sightings: 200,
   events: 20,
   accounts: 500,
+  chat: 500,
   coordinate: 1e6,
 } as const
 
@@ -180,6 +242,7 @@ export function parseView(value: unknown): ViewSection | undefined {
     position: point(data.position),
     id: textId(data.id),
     color: text(data.color),
+    realm: readRealm(data.realm),
   })
 }
 
@@ -206,10 +269,11 @@ export function parseSightings(value: unknown): SightingsSection | undefined {
   const data = record(value)
   const area = text(data?.area, limits.area)
   if (!data || !area || !Array.isArray(data.list)) return
-  return {
+  return defined({
     area,
+    realm: readRealm(data.realm),
     list: data.list.slice(0, limits.sightings).flatMap((item) => parseSighting(item) ?? []),
-  }
+  })
 }
 
 export function parseHp(value: unknown): HpSection | undefined {
@@ -231,7 +295,9 @@ export function parsePing(value: unknown): PingSection | undefined {
   const area = text(data?.area, limits.area)
   const x = coordinate(data?.x)
   const y = coordinate(data?.y)
-  return area && x !== undefined && y !== undefined ? { area, x, y } : undefined
+  return area && x !== undefined && y !== undefined
+    ? defined({ area, realm: readRealm(data!.realm), x, y })
+    : undefined
 }
 
 export function parseDetect(value: unknown): DetectSection | undefined {
@@ -241,7 +307,9 @@ export function parseDetect(value: unknown): DetectSection | undefined {
   const origin = point(data?.origin)
   if (!data || !area || !name || !origin || !kinds.has(data.kind as string)) return
   const kind = data.kind as Kind
-  if (data.yards === undefined && data.direction === undefined) return { area, origin, name, kind }
+  const realm = readRealm(data.realm)
+  if (data.yards === undefined && data.direction === undefined)
+    return defined({ area, realm, origin, name, kind })
   const yards = data.yards
   if (
     typeof yards !== 'number' ||
@@ -250,7 +318,7 @@ export function parseDetect(value: unknown): DetectSection | undefined {
     !directions.has(data.direction as string)
   )
     return
-  return { area, origin, name, kind, yards, direction: data.direction as Direction }
+  return defined({ area, realm, origin, name, kind, yards, direction: data.direction as Direction })
 }
 
 export function parseKill(value: unknown): KillSection | undefined {
@@ -276,6 +344,30 @@ export function parseKill(value: unknown): KillSection | undefined {
     tagId: textId(data.tagId),
     textId: textId(data.textId),
   })
+}
+
+export function parseChat(value: unknown): ChatSection | undefined {
+  const message = text(record(value)?.text, limits.chat)
+  return message ? { text: message } : undefined
+}
+
+export function parseAlert(value: unknown): AlertSection | undefined {
+  const data = record(value)
+  const id = text(data?.id)
+  if (!data || !id || !peerId.test(id)) return
+  return defined({
+    id,
+    area: text(data.area, limits.area),
+    realm: readRealm(data.realm),
+    cancel: data.cancel === true ? (true as const) : undefined,
+  })
+}
+
+export function parseAck(value: unknown): AckSection | undefined {
+  const data = record(value)
+  const id = text(data?.id)
+  const to = text(data?.to)
+  return id && to && peerId.test(id) && peerId.test(to) ? { id, to } : undefined
 }
 
 function section<T>(
@@ -312,6 +404,9 @@ export function parseMessage(value: unknown): Message | undefined {
     pings: events(data.pings, parsePing),
     detects: events(data.detects, parseDetect),
     kills: events(data.kills, parseKill),
+    chat: events(data.chat, parseChat),
+    alerts: events(data.alerts, parseAlert),
+    acks: events(data.acks, parseAck),
     accounts: Array.isArray(data.accounts) ? data.accounts.slice(0, limits.accounts) : undefined,
   })
 }

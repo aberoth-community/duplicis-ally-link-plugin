@@ -15,6 +15,7 @@ What it can share:
 | Your HP                  | Numeric HP  | Your HP by your name on their game screens.               |
 | Boss kills               | Auto Marker | A notice when you mark a boss killed.                     |
 | Your ally and enemy list | Champions   | Your list merged into theirs.                             |
+| Alliance chat            | Chat Window | Your messages in their chat window's Alliance tab.        |
 
 Every kind is optional, both ways. Choose what you send and what you show in **Settings → Ally
 Link**. Allies who send only some data, or have only some of these plugins, still share the rest.
@@ -48,6 +49,13 @@ Allies' map data follows **your** Map settings, as your own data does:
 
 Allies on the standard and widescreen layouts see each other: Map's area coordinates are the same
 in both.
+
+Realms are separate servers: an ally in your area on another realm sees other characters than you
+do. Positions, sightings, pings and detect readings carry the sender's realm, and each is drawn
+only on maps showing that realm: your own realm, or the realm you pick under Map's **Preview
+realm**. Data that does not say its realm, such as from an older Ally Link, is not drawn. The
+sidebar lists each ally's realm. Gurun, the Orb Room and the Inn are one instance shared by every
+realm, so allies there are drawn whatever realm they or your map are on.
 
 ## HP by allies' names
 
@@ -89,6 +97,33 @@ and a later report that adds them updates the notice. Two different areas, or a 
 Shaman, stay separate kills. A kill you marked yourself shows only Auto Marker's own
 notification.
 
+## Under attack
+
+Press **F8**, or the **Under attack key** you choose, to alert your alliance that you are being
+attacked. Each ally gets a toast such as "Tester is being attacked in Wolf Cave on the white
+realm." Unknown parts are left out. It stays for 60 seconds, or the time each ally sets in **Show
+allies' alerts for**, with two buttons:
+
+- **View** opens Map on your area, on your realm, so they can see where you and your enemies are
+  even from another realm. The toast stays up.
+- **Acknowledge** tells you they saw it. You get one notice listing everyone who acknowledged,
+  updated as more do.
+
+Press the key again while your alert is running, for as long as your own **Show allies' alerts
+for** time, to cancel it if you pressed it by mistake: allies' toasts close and they are told
+you cancelled it. The Ally Link sidebar also has a button to send or cancel an alert.
+
+## Alliance chat
+
+While Ally Link is on, the chat window has an **Alliance** tab. What you type there goes only to
+allies in your room, encrypted like everything else, and is never said in the game. Messages from
+allies appear there with their names. Unlike the rest, chat is always shared while you are
+connected; it is only sent when you type it.
+
+When an ally's message arrives and the Alliance tab is not on screen, the chat window's sidebar
+icon shows a **!**, and the tab a dot, until you open it. Turn off **Mark new alliance messages**
+to receive messages without the mark. Messages are kept for the session only, up to 256.
+
 ## Privacy
 
 - Your passcode never leaves your client. A hash of it lets you into the room, and messages are
@@ -123,6 +158,9 @@ notification.
 | Show allies' detect readings       | On      | Follows Map's detect settings.                                    |
 | Show allies' HP                    | On      | With above/inline, shared line, alignment and colour.             |
 | Notify of allies' boss kills       | Toast   |                                                                   |
+| Under attack key                   | F8      | Press again to cancel the alert.                                  |
+| Show allies' alerts for (seconds)  | 60      | 5–600. Also how long your own alert can be cancelled.             |
+| Mark new alliance messages         | On      | A ! on the chat window's icon until you read them.                |
 | Merge allies' ally and enemy lists | On      |                                                                   |
 
 ## Client requirements

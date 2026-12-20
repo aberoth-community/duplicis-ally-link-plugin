@@ -4,7 +4,7 @@
  * are the parts of their public exports Ally Link uses; older versions lacking a function simply
  * leave that data out.
  */
-import type { Direction, Edge, Kind, Point } from './protocol'
+import type { Direction, Edge, Kind, Point, Realm } from './protocol'
 import type { SharedAccount } from './accounts'
 
 type Unsubscribe = () => void
@@ -32,6 +32,7 @@ export interface MapPeerViewLike {
   readonly area: string
   readonly position?: Point
   readonly sightings?: readonly MapSightingLike[]
+  readonly realm?: Realm
 }
 
 export interface MapProvider {
@@ -41,7 +42,9 @@ export interface MapProvider {
       sightings: { area: string; sightings: readonly MapSightingLike[] } | undefined,
     ) => void,
   ): Unsubscribe
-  observeMapPings?(listener: (ping: { area: string; point: Point }) => void): Unsubscribe
+  observeMapPings?(
+    listener: (ping: { area: string; point: Point; realm?: Realm }) => void,
+  ): Unsubscribe
   observeMapDetections?(
     listener: (detection: {
       area: string
@@ -50,9 +53,10 @@ export interface MapProvider {
       kind: Kind
       yards?: number
       direction?: Direction
+      realm?: Realm
     }) => void,
   ): Unsubscribe
-  addMapPing?(ping: { area: string; point: Point; name: string }): boolean
+  addMapPing?(ping: { area: string; point: Point; name: string; realm?: Realm }): boolean
   addMapDetection?(detection: {
     area: string
     origin: Point
@@ -61,8 +65,13 @@ export interface MapProvider {
     yards?: number
     direction?: Direction
     by?: string
+    realm?: Realm
   }): boolean
   setMapPeer?(key: string, view: MapPeerViewLike | undefined): void
+  /** Whether every realm shares one instance of an area. Older versions of Map lack it. */
+  isCrossRealmArea?(area: string): boolean
+  /** Open Map's sidebar on an area, on a realm. Older versions of Map lack it. */
+  previewMapArea?(area: string, realm?: Realm): boolean
 }
 
 export interface HpProvider {
@@ -90,11 +99,29 @@ export interface AutoMarkerProvider {
   ): Unsubscribe
 }
 
+export interface ChatChannelLike {
+  receive(message: { author?: string; message: string; own?: boolean; unread?: boolean }): void
+  close(): void
+}
+
+export interface ChatWindowProvider {
+  openChatChannel(options: {
+    id: string
+    label: string
+    placeholder?: string
+    empty?: string
+    maxLength?: number
+    /** Undefined when sent, or why it was not. */
+    send(text: string): string | undefined
+  }): ChatChannelLike
+}
+
 export interface Providers {
   map?: MapProvider
   hp?: HpProvider
   champions?: ChampionsProvider
   autoMarker?: AutoMarkerProvider
+  chatWindow?: ChatWindowProvider
 }
 
 /** Import a plugin's module by name. Undefined when it is not installed or lacks `required`. */
@@ -109,7 +136,7 @@ async function load<T>(name: string, required: readonly string[]): Promise<T | u
 }
 
 export async function loadProviders(): Promise<Providers> {
-  const [map, hp, champions, autoMarker] = await Promise.all([
+  const [map, hp, champions, autoMarker, chatWindow] = await Promise.all([
     load<MapProvider>('@duplicis/plugin-map', ['subscribeToMap']),
     load<HpProvider>('@duplicis/plugin-numeric-hp', ['subscribeToHP']),
     load<ChampionsProvider>('@duplicis/plugin-champions', [
@@ -117,6 +144,7 @@ export async function loadProviders(): Promise<Providers> {
       'mergeSharedAccounts',
     ]),
     load<AutoMarkerProvider>('@duplicis/plugin-auto-marker', ['observeMarkedKills']),
+    load<ChatWindowProvider>('@duplicis/plugin-chat-window', ['openChatChannel']),
   ])
-  return { map, hp, champions, autoMarker }
+  return { map, hp, champions, autoMarker, chatWindow }
 }

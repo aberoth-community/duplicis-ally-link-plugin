@@ -9,6 +9,10 @@ export const defaultInterval = 500
 export const minInterval = 250
 export const maxInterval = 5_000
 export const defaultHpColor = '#ff6666'
+export const defaultAlertKey = 'F8'
+export const defaultAlertSeconds = 60
+export const minAlertSeconds = 5
+export const maxAlertSeconds = 600
 
 export function bindings(plugin: Duplicis.Plugin) {
   return {
@@ -152,6 +156,29 @@ export function bindings(plugin: Duplicis.Plugin) {
       default: 0,
       values: [...killNotices],
       i18n: en('Notify of allies’ boss kills', 'How to tell you an ally marked a boss killed.'),
+    }),
+    alertKey: plugin.config('alert_key', 'hotkey', {
+      default: defaultAlertKey,
+      i18n: en(
+        'Under attack key',
+        'Press to alert your alliance that you are being attacked, with your area and realm. Press again to cancel it. Click the button and press a key or combination; Escape cancels recording.',
+      ),
+    }),
+    alertSeconds: plugin.config('alert_seconds', 'int', {
+      default: defaultAlertSeconds,
+      min: minAlertSeconds,
+      max: maxAlertSeconds,
+      i18n: en(
+        'Show allies’ alerts for (seconds)',
+        'How long an ally’s under attack alert stays on screen, unless you acknowledge or close it.',
+      ),
+    }),
+    chatIndicator: plugin.config('ally_chat_indicator', 'bool', {
+      default: true,
+      i18n: en(
+        'Mark new alliance messages',
+        'Show a ! on the chat window’s sidebar icon when an ally sends a message you have not seen.',
+      ),
     }),
     receiveAccounts: plugin.config('receive_accounts', 'bool', {
       default: true,

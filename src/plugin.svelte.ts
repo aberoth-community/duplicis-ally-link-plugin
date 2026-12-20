@@ -1,12 +1,17 @@
 import { client, GameConstants, Plugin } from '@duplicis/core'
 import type { Duplicis } from '@duplicis/types'
 import { AccountOutbox, chunks, type SharedAccount } from './accounts'
+import { alertText, nameList, ownAlertText } from './alerts'
 import {
   bindings,
+  defaultAlertKey,
+  defaultAlertSeconds,
   defaultHpColor,
   defaultInterval,
   killNotices,
+  maxAlertSeconds,
   maxInterval,
+  minAlertSeconds,
   minInterval,
 } from './bindings'
 import { RelayConnection, roomUrl, type LinkStatus, type RelayNotice } from './connection'
@@ -14,21 +19,27 @@ import { deriveKeys, maxRoomName, open, roomKey, seal, type LinkKeys } from './c
 import { diedAt, KillNotices, killText } from './kills'
 import { hpLabels, type AllyHp, type HpLabelOptions } from './labels'
 import {
+  limits,
   parseMessage,
   protocolVersion,
+  readRealm,
   sameSection,
+  type AlertSection,
   type HpSection,
   type KillSection,
   type Message,
+  type Realm,
   type SightingsSection,
   type ViewSection,
 } from './protocol'
 import {
   loadProviders,
+  type ChatChannelLike,
   type MapSightingLike,
   type MapSnapshotLike,
   type Providers,
 } from './providers'
+import { matchesShortcut, parseShortcut, type Shortcut } from './shortcut'
 import Icon from './Icon.svelte'
 import Menu from './Menu.svelte'
 
@@ -37,6 +48,9 @@ export interface AllySummary {
   readonly id: string
   readonly name: string
   readonly area?: string
+  readonly realm?: Realm
+  /** Every realm shares the ally's area, so their realm does not matter. */
+  readonly crossRealm: boolean
   readonly located: boolean
   /** How many characters they share seeing; undefined when they do not share sightings. */
   readonly sightings?: number
@@ -95,6 +109,7 @@ const flagKeys = [
   'hpAbove',
   'hpShareLine',
   'receiveAccounts',
+  'chatIndicator',
 ] as const
 type Flag = (typeof flagKeys)[number]
 
@@ -116,8 +131,18 @@ export class AllyLinkPlugin extends Plugin {
   recentKills = $state.raw<readonly KillRecord[]>([])
   /** The room connected to, for the sidebar. */
   roomName = $state('')
+  /** While this client's under attack alert can be cancelled. */
+  alertActive = $state(false)
+  /** The alert key's name, as settings recorded it. */
+  alertKeyName = $state(defaultAlertKey)
   /** Which plugins were found to share data from and show it in. */
-  found = $state.raw({ map: false, hp: false, champions: false, autoMarker: false })
+  found = $state.raw({
+    map: false,
+    hp: false,
+    champions: false,
+    autoMarker: false,
+    chatWindow: false,
+  })
 
   private readonly flags: Record<Flag, boolean> = {
     sharePosition: true,
@@ -136,6 +161,7 @@ export class AllyLinkPlugin extends Plugin {
     hpAbove: true,
     hpShareLine: true,
     receiveAccounts: true,
+    chatIndicator: true,
   }
   private relay = ''
   private room = ''
@@ -170,6 +196,25 @@ export class AllyLinkPlugin extends Plugin {
   private readonly notices = new KillNotices()
   private notification?: { dispose?: () => void; timer: ReturnType<typeof setTimeout> }
 
+  /** The chat window's alliance tab. */
+  private chat?: ChatChannelLike
+
+  private alertShortcut?: Shortcut
+  private alertSeconds = defaultAlertSeconds
+  /** This client's latest alert: cancellable while `timer` runs, acknowledged until replaced. */
+  private sentAlert?: {
+    id: string
+    timer?: ReturnType<typeof setTimeout>
+    acks: string[]
+    toast?: string
+    ackToast?: string
+  }
+  /** Allies' alerts on screen, by `peer:alert` ID. */
+  private readonly allyAlerts = new Map<
+    string,
+    { toast: string; name: string; timer: ReturnType<typeof setTimeout> }
+  >()
+
   private readonly peers = new Map<string, Peer>()
   private allyHp: readonly AllyHp[] = []
 
@@ -197,6 +242,15 @@ export class AllyLinkPlugin extends Plugin {
         ? (value as (typeof killNotices)[number])
         : 'Toast'
     })
+    await this.watch(this.bind.alertKey, (value) => {
+      this.alertShortcut = parseShortcut(value)
+      this.alertKeyName = value || defaultAlertKey
+    })
+    await this.watch(this.bind.alertSeconds, (value) => {
+      this.alertSeconds = Number.isFinite(value)
+        ? Math.min(maxAlertSeconds, Math.max(minAlertSeconds, Math.round(value)))
+        : defaultAlertSeconds
+    })
     await this.watch(this.bind.interval, (value) => {
       this.interval = Number.isFinite(value)
         ? Math.min(maxInterval, Math.max(minInterval, Math.round(value)))
@@ -222,24 +276,53 @@ export class AllyLinkPlugin extends Plugin {
 
     this.providers = await loadProviders()
     if (!this.running) return
-    const { map, hp, champions, autoMarker } = this.providers
-    this.found = { map: !!map, hp: !!hp, champions: !!champions, autoMarker: !!autoMarker }
+    const { map, hp, champions, autoMarker, chatWindow } = this.providers
+    this.found = {
+      map: !!map,
+      hp: !!hp,
+      champions: !!champions,
+      autoMarker: !!autoMarker,
+      chatWindow: !!chatWindow,
+    }
+    if (chatWindow) {
+      const chat = (this.chat = chatWindow.openChatChannel({
+        id: 'ally-link',
+        label: 'Alliance',
+        placeholder: 'message your alliance...',
+        empty:
+          'Messages to and from your alliance will appear here. They are not said in the game.',
+        maxLength: limits.chat,
+        send: (text) => this.sendChat(text),
+      }))
+      utils.own(() => chat.close())
+    }
     if (map) {
       utils.own(map.subscribeToMap((snapshot) => (this.mapSnapshot = snapshot)))
       const pings = map.observeMapPings?.((ping) => {
+        // A ping placed while previewing another realm belongs to that realm.
+        const realm = readRealm(ping.realm) ?? this.ownRealm
         if (this.flags.sharePings)
           this.send({
-            pings: [{ area: ping.area, x: round(ping.point.x), y: round(ping.point.y) }],
+            pings: [
+              {
+                area: ping.area,
+                ...(realm ? { realm } : {}),
+                x: round(ping.point.x),
+                y: round(ping.point.y),
+              },
+            ],
           })
       })
       if (pings) utils.own(pings)
       const detections = map.observeMapDetections?.((detection) => {
         if (!this.flags.shareDetections) return
         const { area, origin, name, kind, yards, direction } = detection
+        const realm = readRealm(detection.realm) ?? this.ownRealm
         this.send({
           detects: [
             {
               area,
+              ...(realm ? { realm } : {}),
               origin: { x: round(origin.x), y: round(origin.y) },
               name,
               kind,
@@ -280,6 +363,12 @@ export class AllyLinkPlugin extends Plugin {
       )
     this.installHpLabels()
 
+    // Read before the game, so the alert key is not also typed into it.
+    const alertKey = (event: KeyboardEvent) => this.alertKeyDown(event)
+    window.addEventListener('keydown', alertKey, true)
+    utils.own(() => window.removeEventListener('keydown', alertKey, true))
+    utils.own(() => this.clearAlerts())
+
     const expiry = setInterval(() => this.expirePeers(), 5_000)
     utils.own(() => clearInterval(expiry))
     utils.own(() => this.clearNotification())
@@ -293,6 +382,9 @@ export class AllyLinkPlugin extends Plugin {
     this.stopSightings?.()
     this.stopSightings = undefined
     this.clearNotification()
+    this.chat?.close()
+    this.chat = undefined
+    this.clearAlerts()
     if (client.sidebar.opened() === this.name) client.sidebar.close()
   }
 
@@ -414,6 +506,12 @@ export class AllyLinkPlugin extends Plugin {
 
   // --- Sending ----------------------------------------------------------------------------
 
+  /** The realm this client is on, while the game's realm icon identifies it. */
+  private get ownRealm(): Realm | undefined {
+    // Clients older than the realm reader leave allies' data undrawn rather than failing.
+    return readRealm(this.utils.realm?.getSnapshot())
+  }
+
   private get characterName() {
     const { names, session } = this.utils
     return names.characterName(session.getSnapshot().playerName)
@@ -437,6 +535,7 @@ export class AllyLinkPlugin extends Plugin {
   /** What to share now. Sections not shared are null, so allies stop showing old ones. */
   private currentState(): StateSections {
     const tag = this.utils.names.findPlayerText()
+    const realm = this.ownRealm
     const snapshot = this.mapSnapshot
     const area = snapshot?.area?.name
     const position = snapshot?.status === 'located' ? snapshot.position : undefined
@@ -444,6 +543,7 @@ export class AllyLinkPlugin extends Plugin {
       this.flags.sharePosition && snapshot && area
         ? {
             area,
+            ...(realm ? { realm } : {}),
             layout: snapshot.layout,
             ...(position ? { position: { x: round(position.x), y: round(position.y) } } : {}),
             ...(tag ? { id: tag.id } : {}),
@@ -455,6 +555,7 @@ export class AllyLinkPlugin extends Plugin {
       this.flags.shareSightings && seen
         ? {
             area: seen.area,
+            ...(realm ? { realm } : {}),
             list: seen.sightings.slice(0, 200).map(({ id, kind, name, color, point, edge }) => ({
               ...(id !== undefined ? { id } : {}),
               kind,
@@ -512,6 +613,17 @@ export class AllyLinkPlugin extends Plugin {
     for (const part of chunks(accounts)) this.send({ accounts: part })
   }
 
+  /** Send a message typed in the alliance tab. Returns why it was not sent. */
+  private sendChat(text: string): string | undefined {
+    const message = text.trim()
+    if (!message) return 'Type a message first.'
+    if (message.length > limits.chat) return `Messages are at most ${limits.chat} characters.`
+    if (!this.connection?.connected)
+      return this.setupHint || 'Not connected to your alliance. Check Ally Link’s sidebar.'
+    this.send({ chat: [{ text: message }] })
+    this.chat?.receive({ author: this.characterName || 'You', message, own: true })
+  }
+
   /** Seal and send a message, in order. Nothing is queued while disconnected. */
   private send(sections: Sendable) {
     const connection = this.connection
@@ -564,12 +676,27 @@ export class AllyLinkPlugin extends Plugin {
     const map = this.providers.map
     if (message.view !== undefined || message.sightings !== undefined || message.name)
       this.showOnMap(peer)
+    // Data without a realm cannot be told apart from another realm's, so it is not drawn, except
+    // in areas every realm shares.
     if (this.flags.showPings)
       for (const ping of message.pings ?? [])
-        map?.addMapPing?.({ area: ping.area, point: { x: ping.x, y: ping.y }, name })
+        if (this.drawable(ping.area, ping.realm))
+          map?.addMapPing?.({
+            area: ping.area,
+            point: { x: ping.x, y: ping.y },
+            name,
+            realm: ping.realm,
+          })
     if (this.flags.showDetections)
-      for (const detect of message.detects ?? []) map?.addMapDetection?.({ ...detect, by: name })
+      for (const detect of message.detects ?? [])
+        if (this.drawable(detect.area, detect.realm))
+          map?.addMapDetection?.({ ...detect, by: name })
+    for (const alert of message.alerts ?? []) this.allyAlert(peer, alert)
+    for (const ack of message.acks ?? [])
+      if (ack.to === this.peerId) this.acknowledged(name, ack.id)
     for (const kill of message.kills ?? []) this.killNoticed(name, kill, now)
+    for (const { text } of message.chat ?? [])
+      this.chat?.receive({ author: name, message: text, unread: this.flags.chatIndicator })
     if (message.accounts?.length && this.flags.receiveAccounts)
       void this.providers.champions?.mergeSharedAccounts(message.accounts).catch((error) => {
         console.error('Ally Link could not merge accounts', error)
@@ -583,10 +710,15 @@ export class AllyLinkPlugin extends Plugin {
     const setMapPeer = this.providers.map?.setMapPeer
     if (!setMapPeer) return
     const area = peer.view?.area ?? peer.sightings?.area
+    // Realms are separate servers: an ally is drawn only on the realm they say they are on.
+    const realm = peer.view?.realm ?? peer.sightings?.realm
     const position =
       this.flags.showAllies && peer.view?.area === area ? peer.view?.position : undefined
     const sightings =
-      this.flags.showSightings && peer.sightings && peer.sightings.area === area
+      this.flags.showSightings &&
+      peer.sightings &&
+      peer.sightings.area === area &&
+      (peer.sightings.realm === realm || this.crossRealm(area))
         ? peer.sightings.list.map(({ id, kind, name, color, x, y, edge }) => ({
             ...(id !== undefined ? { id } : {}),
             kind,
@@ -596,16 +728,27 @@ export class AllyLinkPlugin extends Plugin {
             ...(edge ? { edge } : {}),
           }))
         : undefined
-    if (!area || !peer.name || (!position && !sightings?.length))
+    if (!area || !this.drawable(area, realm) || !peer.name || (!position && !sightings?.length))
       return setMapPeer(peer.id, undefined)
     setMapPeer(peer.id, {
       name: peer.name,
       area,
+      ...(realm ? { realm } : {}),
       ...(peer.view?.color ? { nameColor: peer.view.color } : {}),
       ...(peer.view?.id !== undefined ? { id: peer.view.id } : {}),
       ...(position ? { position } : {}),
       ...(sightings ? { sightings } : {}),
     })
+  }
+
+  /** Whether every realm shares one instance of the area, as Map knows them. */
+  private crossRealm(area: string | undefined) {
+    return !!area && !!this.providers.map?.isCrossRealmArea?.(area)
+  }
+
+  /** Map data needs its realm, except in an area every realm shares. */
+  private drawable(area: string, realm: Realm | undefined) {
+    return !!realm || this.crossRealm(area)
   }
 
   private dropPeer(id: string, publish = true) {
@@ -628,6 +771,8 @@ export class AllyLinkPlugin extends Plugin {
         id: peer.id,
         name: peer.name,
         area: peer.view?.area ?? peer.sightings?.area,
+        realm: peer.view?.realm ?? peer.sightings?.realm,
+        crossRealm: this.crossRealm(peer.view?.area ?? peer.sightings?.area),
         located: !!peer.view?.position,
         sightings: peer.sightings?.list.length,
         hp: peer.hp && { current: peer.hp.current, max: peer.hp.max },
@@ -694,6 +839,144 @@ export class AllyLinkPlugin extends Plugin {
       const timer = setTimeout(() => this.clearNotification(), 4_000)
       this.notification = { dispose, timer }
     }
+  }
+
+  // --- Under attack alerts -----------------------------------------------------------------
+
+  private alertKeyDown(event: KeyboardEvent) {
+    const shortcut = this.alertShortcut
+    if (!shortcut || !matchesShortcut(event, shortcut)) return
+    if (this.utils.helpers.isEditableTarget(event, document.activeElement)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) this.toggleAlert()
+  }
+
+  /** Alert the alliance, or cancel the alert still running, as from a key pressed by mistake. */
+  toggleAlert() {
+    if (this.sentAlert?.timer) return this.cancelAlert()
+    if (!this.connection?.connected)
+      return void client.sidebar.toast({
+        type: 'warning',
+        title: 'Not connected to your alliance',
+        description: 'Your alert was not sent.',
+      })
+    const id = crypto.randomUUID()
+    const area = this.mapSnapshot?.area?.name
+    const realm = this.ownRealm
+    const alert: AlertSection = { id, ...(area ? { area } : {}), ...(realm ? { realm } : {}) }
+    this.send({ alerts: [alert] })
+    if (this.sentAlert?.ackToast) client.sidebar.toastDismiss(this.sentAlert.ackToast)
+    const duration = this.alertSeconds * 1000
+    this.sentAlert = {
+      id,
+      acks: [],
+      timer: setTimeout(() => this.alertEnded(id), duration),
+      toast: client.sidebar.toast({
+        type: 'warning',
+        title: 'Your alliance was alerted',
+        description: `${ownAlertText(alert)} Press ${this.alertKeyName} again to cancel.`,
+        duration,
+      }),
+    }
+    this.alertActive = true
+  }
+
+  private cancelAlert() {
+    const sent = this.sentAlert
+    if (!sent) return
+    clearTimeout(sent.timer)
+    this.send({ alerts: [{ id: sent.id, cancel: true }] })
+    for (const toast of [sent.toast, sent.ackToast]) if (toast) client.sidebar.toastDismiss(toast)
+    this.sentAlert = undefined
+    this.alertActive = false
+    client.sidebar.toast({ type: 'info', title: 'Your alert was cancelled', duration: 4_000 })
+  }
+
+  /** The alert can no longer be cancelled; allies' acknowledgements still arrive. */
+  private alertEnded(id: string) {
+    if (this.sentAlert?.id !== id) return
+    this.sentAlert.timer = undefined
+    this.alertActive = false
+  }
+
+  /** Tell the alerting client which allies saw their alert, in one notice that grows. */
+  private acknowledged(name: string, id: string) {
+    const sent = this.sentAlert
+    if (sent?.id !== id || sent.acks.includes(name)) return
+    sent.acks = [...sent.acks, name]
+    if (sent.ackToast) client.sidebar.toastDismiss(sent.ackToast)
+    sent.ackToast = client.sidebar.toast({
+      type: 'success',
+      title: 'Your alert was acknowledged',
+      description: `By ${nameList(sent.acks)}.`,
+      duration: Math.max(15_000, this.alertSeconds * 1000),
+    })
+  }
+
+  /** Show an ally's alert, with View and Acknowledge, or take it down when they cancel it. */
+  private allyAlert(peer: Peer, alert: AlertSection) {
+    const key = `${peer.id}:${alert.id}`
+    const name = peer.name || 'An ally'
+    const shown = this.allyAlerts.get(key)
+    if (alert.cancel) {
+      if (!shown) return
+      this.dropAllyAlert(key)
+      client.sidebar.toast({
+        type: 'info',
+        title: `${name} cancelled their alert`,
+        duration: 5_000,
+      })
+      return
+    }
+    if (shown) return
+    const acknowledge = {
+      label: 'Acknowledge',
+      onClick: () => {
+        this.send({ acks: [{ id: alert.id, to: peer.id }] })
+        this.dropAllyAlert(key)
+      },
+    }
+    const map = this.providers.map
+    const area = alert.area
+    const view =
+      area && map?.previewMapArea
+        ? {
+            label: 'View',
+            // Stays up, so the ally can still be acknowledged after looking.
+            dismiss: false,
+            onClick: () => map.previewMapArea?.(area, alert.realm),
+          }
+        : undefined
+    const duration = this.alertSeconds * 1000
+    const toast = client.sidebar.toast({
+      type: 'error',
+      title: alertText(name, alert),
+      duration,
+      // Clients that show one button show Acknowledge.
+      action: acknowledge,
+      meta: { actions: view ? [view, acknowledge] : [acknowledge] },
+    })
+    this.allyAlerts.set(key, {
+      toast,
+      name,
+      timer: setTimeout(() => this.allyAlerts.delete(key), duration),
+    })
+  }
+
+  private dropAllyAlert(key: string) {
+    const shown = this.allyAlerts.get(key)
+    if (!shown) return
+    clearTimeout(shown.timer)
+    client.sidebar.toastDismiss(shown.toast)
+    this.allyAlerts.delete(key)
+  }
+
+  private clearAlerts() {
+    clearTimeout(this.sentAlert?.timer)
+    this.sentAlert = undefined
+    this.alertActive = false
+    for (const key of [...this.allyAlerts.keys()]) this.dropAllyAlert(key)
   }
 
   private clearNotification() {
