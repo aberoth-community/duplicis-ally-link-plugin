@@ -1,0 +1,163 @@
+{
+  "access": ["Sidebar panel", "Shares through Map, Numeric HP, Auto Marker and Champions"],
+  "intro": [
+    "Share what your client sees with your alliance, and see what they share: where everyone is, what they can see, map pings, detect creature readings, HP, boss kills and your ally and enemy lists.",
+    "Everything goes through a relay one member sets up, in a room protected by a passcode, and is encrypted with that passcode."
+  ],
+  "sections": [
+    {
+      "title": "Getting started",
+      "list": [
+        "One member sets up a relay and creates a room with a passcode.",
+        "Everyone enters the same **Relay address**, **Room name** and **Room passcode** below.",
+        "The Ally Link sidebar shows whether you are connected, which allies are online, the area each is in, their HP and recent boss kills."
+      ]
+    },
+    {
+      "title": "What you see",
+      "list": [
+        "Allies appear on your Map as green dots with their names, and what they see is drawn the way your own Map settings draw nearby characters.",
+        "Allies’ pings and detect readings appear on your map. Readings of the same creature from you and your allies highlight where they overlap.",
+        "An ally’s HP, such as **32/40**, appears by their name in the game.",
+        "You are told when an ally’s Auto Marker reports a boss kill. A kill seen by several allies is only reported once."
+      ]
+    },
+    {
+      "title": "Privacy",
+      "list": [
+        "Your passcode never leaves your client, and everything you share is encrypted with it.",
+        "The relay’s owner knows each room’s passcode, so they could read that room. Anyone with the address, room name and passcode can join and read everything shared.",
+        "Use a long passcode, and change it when members leave.",
+        "Sharing what you see, or a detect reading, also tells allies where you are."
+      ]
+    }
+  ],
+  "options": [
+    {
+      "name": "Relay address",
+      "default": "Blank",
+      "text": "The address of your alliance’s Ally Link relay. Everyone in the alliance uses the same one."
+    },
+    {
+      "name": "Room name",
+      "default": "Blank",
+      "text": "Your alliance’s room on the relay, as its owner set it up. Capitals and spaces around it do not matter."
+    },
+    {
+      "name": "Room passcode",
+      "default": "Blank",
+      "text": "The passcode for your room, exactly as the relay’s owner set it."
+    },
+    {
+      "name": "Connect to your alliance",
+      "default": "On",
+      "text": "Turn it off to stop sharing and receiving for now.",
+      "options": [
+        {
+          "name": "Update interval (ms)",
+          "default": "1000",
+          "text": "How often your position, what you see and your HP are sent while they change (250–5000). Pings, detect readings and kills are always sent at once."
+        }
+      ]
+    },
+    {
+      "name": "Share your position",
+      "default": "On",
+      "text": "Sends the area you are in and where you stand in it."
+    },
+    {
+      "name": "Share what you see",
+      "default": "On",
+      "text": "Sends the mobs, NPCs and players on your screen. This also tells allies which area you are in."
+    },
+    {
+      "name": "Share your map pings",
+      "default": "On",
+      "text": "Sends the pings you place by right-clicking a map."
+    },
+    {
+      "name": "Share detect creature readings",
+      "default": "On",
+      "text": "Sends where your detect creature scrolls place what they find, and where you stood."
+    },
+    {
+      "name": "Share your HP",
+      "default": "On",
+      "text": "Sends your health. Needs Numeric HP."
+    },
+    {
+      "name": "Share boss kills",
+      "default": "On",
+      "text": "Sends each boss kill Auto Marker reports. Needs Auto Marker."
+    },
+    {
+      "name": "Share your ally and enemy list",
+      "default": "On",
+      "text": "Sends who is an ally or enemy in your Champions account list. Needs Champions.",
+      "options": [
+        {
+          "name": "Include schools and main accounts",
+          "default": "Off",
+          "text": "Also sends each account’s school of magic and main accounts."
+        }
+      ]
+    },
+    {
+      "name": "Show allies on your map",
+      "default": "On",
+      "text": "Draws allies where they stand on Map’s views."
+    },
+    {
+      "name": "Show what allies see",
+      "default": "On",
+      "text": "Draws the mobs, NPCs and players on allies’ screens, following your Map settings for nearby characters."
+    },
+    {
+      "name": "Show allies’ pings",
+      "default": "On",
+      "text": "Shows allies’ map pings, following your Map ping settings."
+    },
+    {
+      "name": "Show allies’ detect readings",
+      "default": "On",
+      "text": "Shades allies’ detect creature readings, following your Map detect settings."
+    },
+    {
+      "name": "Show allies’ HP",
+      "default": "On",
+      "text": "Shows the HP allies share by their names in the game. It disappears 15 seconds after an ally stops sending it.",
+      "options": [
+        {
+          "name": "Show HP above name",
+          "default": "On",
+          "text": "Places allies’ HP above their names instead of beside them."
+        },
+        {
+          "name": "Share HP line",
+          "default": "On",
+          "text": "Lets HP share a row with labels from other plugins, such as Champions’ skill total. Turn it off to give it a row of its own."
+        },
+        {
+          "name": "HP alignment",
+          "default": "Default",
+          "text": "The preferred side in a shared row. Default lets the other label choose."
+        },
+        {
+          "name": "HP color",
+          "default": "Light red",
+          "text": "The color of allies’ HP."
+        }
+      ]
+    },
+    {
+      "name": "Notify of allies’ boss kills",
+      "default": "Toast",
+      "text": "How you are told an ally reported a boss kill: a toast, an in-game notification, both, or neither."
+    },
+    {
+      "name": "Merge allies’ ally and enemy lists",
+      "default": "On",
+      "text": "Merges the lists allies share into your Champions account list. The most recent edit of each account wins; nothing is deleted."
+    }
+  ]
+}

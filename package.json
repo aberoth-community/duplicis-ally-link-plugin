@@ -14,7 +14,8 @@
     "LICENSE"
   ],
   "duplicis": {
-    "displayName": "Ally Link"
+    "displayName": "Ally Link",
+    "guide": "./dist/guide.json"
   },
   "engines": {
     "node": ">=22.12"
