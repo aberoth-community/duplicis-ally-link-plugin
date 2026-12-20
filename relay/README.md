@@ -37,9 +37,13 @@ To deploy the shared repository itself, or a fork of it:
 3. Choose the repository and set:
    - **Project name**: `ally-link`. It must match `name` in `relay/wrangler.toml`, or the build
      fails.
-   - **Build command**: leave empty.
-   - **Deploy command**: `npx wrangler deploy` (the default).
+   - **Build command**: empty. Clear it if Cloudflare fills in `pnpm run build`.
+   - **Deploy command**: `npm ci && npx wrangler deploy`. The repository root is a pnpm
+     workspace for the plugin, so Cloudflare installs the plugin's packages with pnpm;
+     `npm ci` installs the relay's own, with the Wrangler version it was tested with.
    - Under **Advanced settings**, **Root directory** (or **Path**): `relay`.
+
+   These settings can be changed later under the Worker's **Settings → Builds**.
 4. Select **Create and deploy**. The first build takes a minute or two; follow it under the
    Worker's **Deployments** tab.
 5. Open **Settings → Domains & Routes**. The `workers.dev` address there, such as
