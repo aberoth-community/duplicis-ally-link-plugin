@@ -6,9 +6,9 @@
 
   const statusText = $derived(
     {
-      off: 'Not connected',
+      off: plugin.disconnected ? 'Disconnected' : 'Not connected',
       connecting: 'Connecting…',
-      connected: 'Connected',
+      connected: `Connected to ${plugin.roomName}`,
       retrying: 'Reconnecting…',
       refused: 'Refused by the relay',
     }[plugin.status],
@@ -41,17 +41,26 @@
   <div class="menu">
     <section>
       <p class="status" data-status={plugin.status} role="status">
-        <span class="dot" aria-hidden="true"></span>{statusText}{plugin.status === 'connected'
-          ? ` to ${plugin.roomName}`
-          : ''}
+        <span class="dot" aria-hidden="true"></span>{statusText}
       </p>
       {#if plugin.setupHint}<p class="hint">{plugin.setupHint}</p>{/if}
       {#if plugin.statusDetail && plugin.status !== 'connected'}
         <p class="hint">{plugin.statusDetail}</p>
       {/if}
-      <button class="btn preset-tonal-surface" type="button" onclick={() => plugin.reconnect()}
-        >Reconnect</button
-      >
+      <div class="actions">
+        <button
+          class="btn preset-tonal-surface"
+          type="button"
+          disabled={plugin.status === 'connected'}
+          onclick={() => plugin.connect()}>Connect</button
+        >
+        <button
+          class="btn preset-tonal-surface"
+          type="button"
+          disabled={plugin.status === 'off' || plugin.status === 'refused'}
+          onclick={() => plugin.disconnect()}>Disconnect</button
+        >
+      </div>
     </section>
 
     <section>
@@ -167,6 +176,12 @@
     padding: 0.75rem;
     border-radius: var(--radius-container, 0.5rem);
     background: light-dark(var(--color-surface-200), var(--color-surface-800));
+  }
+
+  .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
   }
 
   .row {

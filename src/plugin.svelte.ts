@@ -134,6 +134,8 @@ export class AllyLinkPlugin extends Plugin {
   recentKills = $state.raw<readonly KillRecord[]>([])
   /** The room connected to, for the sidebar. */
   roomName = $state('')
+  /** Disconnected from the sidebar: stays off until Connect is pressed. */
+  disconnected = $state(false)
   /** While this client's under attack alert can be cancelled. */
   alertActive = $state(false)
   /** The alert key's name, as settings recorded it. */
@@ -406,9 +408,19 @@ export class AllyLinkPlugin extends Plugin {
     if (client.sidebar.opened() === this.name) client.sidebar.close()
   }
 
-  /** Reconnect now, as after changing settings. */
-  reconnect() {
+  /** Connect now, as after changing settings, ending a disconnect from the sidebar. */
+  connect() {
+    this.disconnected = false
     this.scheduleRestart(0)
+  }
+
+  /** Leave the room and stay out of it, through settings changes, until `connect`. */
+  disconnect() {
+    this.disconnected = true
+    clearTimeout(this.restartTimer)
+    this.linkGeneration++
+    this.stopLink()
+    this.setupHint = ''
   }
 
   private async watch<Type extends Duplicis.Bind.Type>(
@@ -440,7 +452,7 @@ export class AllyLinkPlugin extends Plugin {
     const generation = ++this.linkGeneration
     this.stopLink()
     this.setupHint = ''
-    if (!this.running) return
+    if (!this.running || this.disconnected) return
     if (!this.connectEnabled) return void (this.setupHint = 'Connecting is turned off in settings.')
     if (!this.relay || !this.room.trim() || !this.passcode.trim())
       return void (this.setupHint =

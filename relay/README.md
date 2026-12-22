@@ -157,7 +157,7 @@ member, in Duplicis:
    connect.
 
 If the relay refuses them, the sidebar says why and stops trying until they change a setting or
-select **Reconnect**:
+select **Connect**:
 
 | Sidebar says                                   | Fix                                              |
 | ---------------------------------------------- | ------------------------------------------------ |
