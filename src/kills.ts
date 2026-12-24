@@ -110,9 +110,9 @@ function realmPhrase(realm: string): string {
   return realm === 'unknown' ? 'an unknown realm' : `the ${realm} realm`
 }
 
-/** "Tester marked Shaman (2nd) killed in Wolf Cave, the white realm." */
+/** "Tester marked Second Shaman killed in the white realm.", with the area when one was sent. */
 export function killText(by: string, kill: KillSection): string {
-  const boss = kill.ordinal ? `${kill.boss} (${kill.ordinal})` : kill.boss
+  const boss = kill.ordinal ? `${kill.ordinal} ${kill.boss}` : kill.boss
   const where = kill.areas.length ? ` in ${kill.areas.join(' or ')},` : ' in'
   return `${by || 'An ally'} marked ${boss} killed${where} ${realmPhrase(kill.realm)}.`
 }

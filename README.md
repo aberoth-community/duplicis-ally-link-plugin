@@ -15,6 +15,7 @@ What it can share:
 | Your deaths              | Map         | An alert with where you died, and a marker there.         |
 | Your HP                  | Numeric HP  | Your HP by your name on their game screens.               |
 | Boss kills               | Auto Marker | A notice when you mark a boss killed.                     |
+| Bosses you are camping   | Auto Marker | Your camps in their Auto Marker sidebar.                  |
 | Your ally and enemy list | Champions   | Your list merged into theirs.                             |
 | Alliance chat            | Chat Window | Your messages in their chat window's Alliance tab.        |
 
@@ -84,8 +85,8 @@ ever deleted from allies' lists.
 
 ## Boss kills
 
-When Auto Marker marks a boss killed, allies get a notice such as "Tester marked Shaman killed
-in Wolf Cave, the white realm." **Notify of allies' boss kills** chooses a toast, an in-game
+When Auto Marker marks a boss killed, allies get a notice such as "Tester marked Second
+Shaman killed in the white realm." **Notify of allies' boss kills** chooses a toast, an in-game
 notification, both or neither.
 
 When several allies see the same boss die, you are told once. Reports of the same boss in the
@@ -97,6 +98,17 @@ A report that leaves out the area or which of several bosses it was matches one 
 and a later report that adds them updates the notice. Two different areas, or a 1st and a 2nd
 Shaman, stay separate kills. A kill you marked yourself shows only Auto Marker's own
 notification.
+
+Kills are also listed under **Recently Killed Bosses** in Auto Marker's sidebar, by realm, with
+everyone who reported each. When someone joins, allies send them the kills from the last 24 hours
+that they know of, including ones other allies told them of. Those are listed without a notice.
+Kills allies reported are forgotten when you join another room, so they are never passed on to it.
+
+## Camps
+
+The bosses you mark as camped in Auto Marker's sidebar are highlighted in your allies', with your
+name when they point at one. Your camps disappear from theirs when you disconnect. Turn off
+**Share bosses you are camping** to keep yours private, or **Show allies' camps** to hide theirs.
 
 ## Under attack
 
@@ -162,6 +174,7 @@ to receive messages without the mark. Messages are kept for the session only, up
 | Alert allies when you die          | On      | Needs Map to know your area and position.                         |
 | Share your HP                      | On      | Needs Numeric HP.                                                 |
 | Share boss kills                   | On      | Needs Auto Marker.                                                |
+| Share bosses you are camping       | On      | Needs Auto Marker.                                                |
 | Share your ally and enemy list     | On      | Needs Champions.                                                  |
 | Include schools and main accounts  | Off     |                                                                   |
 | Show allies on your map            | On      |                                                                   |
@@ -169,6 +182,7 @@ to receive messages without the mark. Messages are kept for the session only, up
 | Show allies' pings                 | On      | Follows Map's ping settings.                                      |
 | Show allies' detect readings       | On      | Follows Map's detect settings.                                    |
 | Show allies' deaths                | On      | A toast and a map marker you can remove.                          |
+| Show allies' camps                 | On      | In Auto Marker's sidebar.                                         |
 | Show allies' HP                    | On      | With above/inline, shared line, alignment and colour.             |
 | Notify of allies' boss kills       | Toast   |                                                                   |
 | Under attack key                   | F8      | Press again to cancel the alert.                                  |
@@ -181,7 +195,7 @@ to receive messages without the mark. Messages are kept for the session only, up
 - A Duplicis client whose content security policy allows `wss://*.workers.dev`.
 - For each kind of data, a version of its plugin with the sharing exports: Map
   (`observeMapSightings`, `setMapPeer`, …), Numeric HP (`subscribeToHP`), Auto Marker
-  (`observeMarkedKills`) and Champions (`subscribeToAccounts`, `mergeSharedAccounts`). Older
+  (`observeMarkedKills`, `subscribeToCamps`, …) and Champions (`subscribeToAccounts`, `mergeSharedAccounts`). Older
   versions still work; Ally Link leaves out what they cannot provide.
 
 ## Development

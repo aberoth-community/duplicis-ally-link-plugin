@@ -4,7 +4,8 @@
  * echoes your own sightings without their screen-edge flag, and reports HP. Type a command and
  * press Enter to send an event, or `c` and a message to send it to the alliance chat. It stands on
  * your realm, so your client draws it; `x` alerts that it is under attack, or cancels the alert, and
- * `y` acknowledges your latest alert.
+ * `y` acknowledges your latest alert. `m` marks Skaldor camped, or no longer, and `l` sends an hour
+ * old kill, as to someone who just joined.
  *
  *   pnpm fake-ally -- --relay http://127.0.0.1:8787 --room "Our alliance" --passcode "our room passcode" --name Bob
  *
@@ -40,6 +41,8 @@ let yourSightings: readonly Sighting[] = []
 let hp = 40
 /** This fake ally's alert, while it can be cancelled. */
 let alertId: string | undefined
+/** Whether this fake ally is camping Skaldor. */
+let camping = false
 /** The latest alert your client sent, and who sent it. */
 let yourAlert: { id: string; from: string } | undefined
 
@@ -102,7 +105,7 @@ const timer = setInterval(() => tick(), 1_000)
 connection.start()
 
 console.log(
-  `Joined as ${name}. Commands: p ping, d detect, k kill, a ally list, c <message> chat, x alert, y acknowledge, h hurt, q quit`,
+  `Joined as ${name}. Commands: p ping, d detect, k kill, l old kill, m camp, a ally list, c <message> chat, x alert, y acknowledge, h hurt, q quit`,
 )
 const input = createInterface({ input: process.stdin })
 input.on('line', (line) => {
@@ -134,6 +137,24 @@ input.on('line', (line) => {
       return void send({
         kills: [{ boss: 'Shaman', realm: 'white', areas: area ? [area] : [], at: Date.now() }],
       })
+    case 'l':
+      return void send({
+        killLog: [
+          {
+            boss: 'Lich',
+            realm: realm ?? 'white',
+            areas: [],
+            at: Date.now() - 3_600_000,
+            ago: 3_600_000,
+            tagId: 4321,
+            by: [name, 'Someone'],
+          },
+        ],
+      })
+    case 'm':
+      camping = !camping
+      void send({ camps: camping ? [{ boss: 'Skaldor', realm: realm ?? 'white' }] : [] })
+      return console.log(camping ? 'Camping Skaldor.' : 'No longer camping.')
     case 'a':
       return void send({
         accounts: [
@@ -171,7 +192,7 @@ input.on('line', (line) => {
       return process.exit(0)
     default:
       console.log(
-        'Commands: p ping, d detect, k kill, a ally list, c <message> chat, x alert, y acknowledge, h hurt, q quit',
+        'Commands: p ping, d detect, k kill, l old kill, m camp, a ally list, c <message> chat, x alert, y acknowledge, h hurt, q quit',
       )
   }
 })

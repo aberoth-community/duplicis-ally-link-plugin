@@ -91,7 +91,32 @@ export interface ChampionsProvider {
   mergeSharedAccounts(accounts: readonly unknown[]): Promise<number>
 }
 
+/** A boss an ally is camping, on one realm. */
+export interface CampLike {
+  boss: string
+  realm: Realm
+}
+
+/** A kill in Auto Marker's list, with the characters who reported it. */
+export interface SharedKillLike {
+  boss: string
+  realm: string
+  areas: readonly string[]
+  ordinal?: string
+  /** When the boss died, by this client's clock. */
+  at: number
+  tagId?: number
+  textId?: number
+  by: readonly string[]
+}
+
 export interface AutoMarkerProvider {
+  /** Older versions of Auto Marker lack camps and the kill list. */
+  subscribeToCamps?(listener: (camps: readonly CampLike[]) => void): Unsubscribe
+  setAllyCamps?(id: string, ally: { name: string; camps: readonly CampLike[] } | undefined): void
+  addAllyKills?(kills: readonly SharedKillLike[]): void
+  getRecentKills?(): readonly SharedKillLike[]
+  forgetAllyKills?(): void
   observeMarkedKills(
     listener: (kill: {
       boss: string

@@ -20,7 +20,7 @@
       shares: 'position, sightings, pings, detect readings and deaths',
     },
     { name: 'Numeric HP', found: plugin.found.hp, shares: 'HP' },
-    { name: 'Auto Marker', found: plugin.found.autoMarker, shares: 'boss kills' },
+    { name: 'Auto Marker', found: plugin.found.autoMarker, shares: 'boss kills and camps' },
     { name: 'Champions', found: plugin.found.champions, shares: 'ally and enemy lists' },
     { name: 'Chat Window', found: plugin.found.chatWindow, shares: 'alliance chat' },
   ])

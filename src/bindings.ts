@@ -90,7 +90,17 @@ export function bindings(plugin: Duplicis.Plugin) {
     }),
     shareKills: plugin.config('share_kills', 'bool', {
       default: true,
-      i18n: en('Share boss kills', 'Send each boss kill Auto Marker marks.'),
+      i18n: en(
+        'Share boss kills',
+        'Send each boss kill Auto Marker marks, and the recent kills it lists to allies who just joined.',
+      ),
+    }),
+    shareCamps: plugin.config('share_camps', 'bool', {
+      default: true,
+      i18n: en(
+        'Share bosses you are camping',
+        'Send the bosses you mark as camped in Auto Marker’s sidebar.',
+      ),
     }),
     shareAccounts: plugin.config('share_accounts', 'bool', {
       default: true,
@@ -135,6 +145,13 @@ export function bindings(plugin: Duplicis.Plugin) {
       i18n: en(
         'Show allies’ deaths',
         'Alert you when an ally dies, with where, and mark the spot on Map’s views until you remove it. Click the marker and press Delete or Backspace to remove it.',
+      ),
+    }),
+    showCamps: plugin.config('show_ally_camps', 'bool', {
+      default: true,
+      i18n: en(
+        'Show allies’ camps',
+        'Highlight the bosses allies are camping in Auto Marker’s sidebar.',
       ),
     }),
     showHp: plugin.config('show_ally_hp', 'bool', {

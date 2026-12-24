@@ -24,6 +24,7 @@
         "Allies’ pings and detect readings appear on your map. Readings of the same creature from you and your allies highlight where they overlap.",
         "An ally’s HP, such as **32/40**, appears by their name in the game.",
         "You are told when an ally’s Auto Marker reports a boss kill. A kill seen by several allies is only reported once.",
+        "Auto Marker’s sidebar shows which bosses allies are camping and their recent kills on each realm.",
         "Each realm is a separate server, so allies’ positions, sightings, pings and readings only appear on maps showing their realm. Pick another realm under Map’s **Preview realm** to see allies there."
       ]
     },
@@ -108,7 +109,12 @@
     {
       "name": "Share boss kills",
       "default": "On",
-      "text": "Sends each boss kill Auto Marker reports. Needs Auto Marker."
+      "text": "Sends each boss kill Auto Marker reports, and the recent kills it lists to allies who just joined. Needs Auto Marker."
+    },
+    {
+      "name": "Share bosses you are camping",
+      "default": "On",
+      "text": "Sends the bosses you mark as camped in Auto Marker’s sidebar."
     },
     {
       "name": "Share your ally and enemy list",
@@ -141,6 +147,11 @@
       "name": "Show allies’ detect readings",
       "default": "On",
       "text": "Shades allies’ detect creature readings, following your Map detect settings."
+    },
+    {
+      "name": "Show allies’ camps",
+      "default": "On",
+      "text": "Highlights the bosses allies are camping in Auto Marker’s sidebar."
     },
     {
       "name": "Show allies’ HP",

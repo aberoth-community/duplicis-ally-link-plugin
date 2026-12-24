@@ -25,6 +25,7 @@ import {
   readRealm,
   sameSection,
   type AlertSection,
+  type CampSection,
   type DeathSection,
   type HpSection,
   type KillSection,
@@ -75,12 +76,14 @@ interface Peer {
   view?: ViewSection
   sightings?: SightingsSection
   hp?: HpSection
+  camps?: readonly CampSection[]
 }
 
 type StateSections = {
   view: ViewSection | null
   sightings: SightingsSection | null
   hp: HpSection | null
+  camps: readonly CampSection[] | null
 }
 type Sendable = Omit<Message, 'v' | 'from' | 'seq' | 'name'>
 
@@ -101,6 +104,7 @@ const flagKeys = [
   'shareDeaths',
   'shareHp',
   'shareKills',
+  'shareCamps',
   'shareAccounts',
   'shareAccountDetails',
   'showAllies',
@@ -108,6 +112,7 @@ const flagKeys = [
   'showPings',
   'showDetections',
   'showDeaths',
+  'showCamps',
   'showHp',
   'hpAbove',
   'hpShareLine',
@@ -157,6 +162,7 @@ export class AllyLinkPlugin extends Plugin {
     shareDeaths: true,
     shareHp: true,
     shareKills: true,
+    shareCamps: true,
     shareAccounts: true,
     shareAccountDetails: false,
     showAllies: true,
@@ -164,6 +170,7 @@ export class AllyLinkPlugin extends Plugin {
     showPings: true,
     showDetections: true,
     showDeaths: true,
+    showCamps: true,
     showHp: true,
     hpAbove: true,
     hpShareLine: true,
@@ -199,6 +206,9 @@ export class AllyLinkPlugin extends Plugin {
   private stopSightings?: () => void
   private localHp?: { current: number; max: number }
   private localAccounts?: readonly SharedAccount[]
+  private localCamps?: readonly CampSection[]
+  /** The room last joined, by its token: kills allies reported there stay out of any other. */
+  private lastRoom?: string
   private readonly outbox = new AccountOutbox()
   private readonly notices = new KillNotices()
   private notification?: { dispose?: () => void; timer: ReturnType<typeof setTimeout> }
@@ -381,6 +391,10 @@ export class AllyLinkPlugin extends Plugin {
             this.send({ kills: [{ ...kill, ago: Math.max(0, Date.now() - marked.at) }] })
         }),
       )
+    const camps = autoMarker?.subscribeToCamps?.((list) => {
+      this.localCamps = list.map(({ boss, realm }) => ({ boss, realm }))
+    })
+    if (camps) utils.own(camps)
     this.installHpLabels()
 
     // Read before the game, so the alert key is not also typed into it.
@@ -435,7 +449,8 @@ export class AllyLinkPlugin extends Plugin {
   private flagChanged(flag: Flag) {
     if (flag === 'shareSightings') this.syncSightings()
     if (flag === 'shareAccounts' || flag === 'shareAccountDetails') this.sendAccounts(true)
-    if (flag.startsWith('show') && flag !== 'showHp')
+    if (flag === 'showCamps') for (const peer of this.peers.values()) this.showCamps(peer)
+    if (flag.startsWith('show') && flag !== 'showHp' && flag !== 'showCamps')
       for (const peer of this.peers.values()) this.showOnMap(peer)
     // Sections turned off are sent as null on the next tick, so allies stop showing them.
   }
@@ -476,6 +491,9 @@ export class AllyLinkPlugin extends Plugin {
       this.status = 'off'
       return void (this.setupHint = 'The relay address must start with https:// or wss://.')
     }
+    // This client passes on the kills it knows of, so another alliance's must be forgotten first.
+    if (this.lastRoom !== keys.token) this.providers.autoMarker?.forgetAllyKills?.()
+    this.lastRoom = keys.token
     this.keys = keys
     this.roomName = this.room.trim()
     this.connection = new RelayConnection(url, keys.token, {
@@ -528,6 +546,7 @@ export class AllyLinkPlugin extends Plugin {
     this.send({ hello: true })
     this.tick()
     this.sendAccounts(true)
+    this.sendKillLog()
   }
 
   private relayNotice(notice: RelayNotice) {
@@ -601,7 +620,8 @@ export class AllyLinkPlugin extends Plugin {
       this.flags.shareHp && this.localHp && this.localHp.max > 0
         ? { current: this.localHp.current, max: this.localHp.max, ...(tag ? { id: tag.id } : {}) }
         : null
-    return { view, sightings, hp }
+    const camps = this.flags.shareCamps ? (this.localCamps ?? null) : null
+    return { view, sightings, hp, camps }
   }
 
   /** Send what changed since the last tick, or everything when the heartbeat is due. */
@@ -611,7 +631,7 @@ export class AllyLinkPlugin extends Plugin {
     const now = Date.now()
     const full = now - this.lastFull >= heartbeatMs
     const message: Partial<StateSections> = {}
-    for (const key of ['view', 'sightings', 'hp'] as const)
+    for (const key of ['view', 'sightings', 'hp', 'camps'] as const)
       if (full || !sameSection(state[key], this.lastSent[key]))
         (message as Record<string, unknown>)[key] = state[key]
     if (!Object.keys(message).length) return
@@ -629,6 +649,7 @@ export class AllyLinkPlugin extends Plugin {
         this.lastFull = 0
         this.tick()
         this.sendAccounts(true)
+        this.sendKillLog()
       },
       200 + Math.random() * 800,
     )
@@ -641,6 +662,16 @@ export class AllyLinkPlugin extends Plugin {
       ? this.outbox.all(this.localAccounts, details)
       : this.outbox.changed(this.localAccounts, details)
     for (const part of chunks(accounts)) this.send({ accounts: part })
+  }
+
+  /** Send the recent kills Auto Marker lists, for allies who were not connected to hear of them. */
+  private sendKillLog() {
+    if (!this.connection?.connected || !this.flags.shareKills) return
+    const now = Date.now()
+    const killLog = (this.providers.autoMarker?.getRecentKills?.() ?? [])
+      .slice(0, limits.killLog)
+      .map((kill) => ({ ...kill, ago: Math.max(0, now - kill.at) }))
+    if (killLog.length) this.send({ killLog })
   }
 
   /** Send a message typed in the alliance tab. Returns why it was not sent. */
@@ -698,10 +729,13 @@ export class AllyLinkPlugin extends Plugin {
     }
     peer.seq = message.seq
     peer.seen = now
+    const renamed = !!message.name && message.name !== peer.name
     if (message.name) peer.name = message.name
     if (message.view !== undefined) peer.view = message.view ?? undefined
     if (message.sightings !== undefined) peer.sightings = message.sightings ?? undefined
     if (message.hp !== undefined) peer.hp = message.hp ?? undefined
+    if (message.camps !== undefined) peer.camps = message.camps ?? undefined
+    if (message.camps !== undefined || renamed) this.showCamps(peer)
     const name = peer.name || 'Ally'
     const map = this.providers.map
     if (message.view !== undefined || message.sightings !== undefined || message.name)
@@ -726,6 +760,15 @@ export class AllyLinkPlugin extends Plugin {
     for (const ack of message.acks ?? [])
       if (ack.to === this.peerId) this.acknowledged(name, ack.id)
     for (const kill of message.kills ?? []) this.killNoticed(name, kill, now)
+    const kills = [
+      ...(message.kills ?? []).map((kill) => ({ ...kill, at: diedAt(kill, now), by: [name] })),
+      ...(message.killLog ?? []).map((kill) => ({
+        ...kill,
+        at: now - (kill.ago ?? 0),
+        by: kill.by.length ? kill.by : [name],
+      })),
+    ].map(({ ago: _ago, ...kill }) => kill)
+    if (kills.length) this.providers.autoMarker?.addAllyKills?.(kills)
     for (const { text } of message.chat ?? [])
       this.chat?.receive({ author: name, message: text, unread: this.flags.chatIndicator })
     if (message.accounts?.length && this.flags.receiveAccounts)
@@ -772,6 +815,16 @@ export class AllyLinkPlugin extends Plugin {
     })
   }
 
+  /** Highlight the bosses an ally is camping in Auto Marker's sidebar. */
+  private showCamps(peer: Peer) {
+    this.providers.autoMarker?.setAllyCamps?.(
+      peer.id,
+      this.flags.showCamps && peer.camps
+        ? { name: peer.name || 'An ally', camps: peer.camps }
+        : undefined,
+    )
+  }
+
   /** Whether every realm shares one instance of the area, as Map knows them. */
   private crossRealm(area: string | undefined) {
     return !!area && !!this.providers.map?.isCrossRealmArea?.(area)
@@ -785,6 +838,7 @@ export class AllyLinkPlugin extends Plugin {
   private dropPeer(id: string, publish = true) {
     if (!this.peers.delete(id)) return
     this.providers.map?.setMapPeer?.(id, undefined)
+    this.providers.autoMarker?.setAllyCamps?.(id, undefined)
     if (publish) this.publishAllies()
   }
 

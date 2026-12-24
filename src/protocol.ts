@@ -132,6 +132,18 @@ export interface KillSection {
   readonly textId?: number
 }
 
+/** A boss the sender is camping, on one realm. */
+export interface CampSection {
+  readonly boss: string
+  readonly realm: Realm
+}
+
+/** A recent kill the sender knows of, seen by them or told by allies. */
+export interface LoggedKillSection extends KillSection {
+  /** The characters who reported it. */
+  readonly by: readonly string[]
+}
+
 /** The sender is being attacked, or, with `cancel`, takes back an alert sent by mistake. */
 export interface AlertSection {
   /** The same for an alert and its cancellation, and for allies' acknowledgements of it. */
@@ -170,6 +182,10 @@ export interface Message {
   readonly view?: ViewSection | null
   readonly sightings?: SightingsSection | null
   readonly hp?: HpSection | null
+  /** Every boss the sender is camping. */
+  readonly camps?: readonly CampSection[] | null
+  /** Recent kills, for allies who missed them. Unlike `kills`, they are not announced. */
+  readonly killLog?: readonly LoggedKillSection[]
   readonly pings?: readonly PingSection[]
   readonly detects?: readonly DetectSection[]
   readonly deaths?: readonly DeathSection[]
@@ -187,6 +203,9 @@ export const limits = {
   sightings: 200,
   events: 20,
   accounts: 500,
+  camps: 200,
+  killLog: 100,
+  reporters: 20,
   chat: 500,
   coordinate: 1e6,
 } as const
@@ -360,6 +379,29 @@ export function parseKill(value: unknown): KillSection | undefined {
   })
 }
 
+export function parseCamps(value: unknown): CampSection[] | undefined {
+  if (!Array.isArray(value)) return
+  return value.slice(0, limits.camps).flatMap((item) => {
+    const data = record(item)
+    const boss = text(data?.boss)
+    const realm = readRealm(data?.realm)
+    return boss && realm ? [{ boss, realm }] : []
+  })
+}
+
+/** A logged kill needs `ago`: its sender's clock alone cannot place it in time. */
+export function parseLoggedKill(value: unknown): LoggedKillSection | undefined {
+  const kill = parseKill(value)
+  if (kill?.ago === undefined) return
+  const by = record(value)?.by
+  return {
+    ...kill,
+    by: Array.isArray(by)
+      ? by.slice(0, limits.reporters).flatMap((name) => text(name, 16) ?? [])
+      : [],
+  }
+}
+
 export function parseChat(value: unknown): ChatSection | undefined {
   const message = text(record(value)?.text, limits.chat)
   return message ? { text: message } : undefined
@@ -391,9 +433,13 @@ function section<T>(
   return value === null ? null : value === undefined ? undefined : parse(value)
 }
 
-function events<T>(value: unknown, parse: (value: unknown) => T | undefined): T[] | undefined {
+function events<T>(
+  value: unknown,
+  parse: (value: unknown) => T | undefined,
+  max: number = limits.events,
+): T[] | undefined {
   if (!Array.isArray(value)) return
-  const parsed = value.slice(0, limits.events).flatMap((item) => parse(item) ?? [])
+  const parsed = value.slice(0, max).flatMap((item) => parse(item) ?? [])
   return parsed.length ? parsed : undefined
 }
 
@@ -415,6 +461,8 @@ export function parseMessage(value: unknown): Message | undefined {
     view: section(data.view, parseView),
     sightings: section(data.sightings, parseSightings),
     hp: section(data.hp, parseHp),
+    camps: section(data.camps, parseCamps),
+    killLog: events(data.killLog, parseLoggedKill, limits.killLog),
     pings: events(data.pings, parsePing),
     detects: events(data.detects, parseDetect),
     deaths: events(data.deaths, parseDeath),
