@@ -230,4 +230,4 @@ pnpm test:unit test/unit/ally-link.test.ts test/unit/map-peers.test.ts
 To install a build, copy `package.json`, `LICENSE` and `dist` into a folder under Duplicis'
 external `plugins` folder and restart the client.
 
-Licensed under LGPL-2.1-only; see [LICENSE](LICENSE).
+Free to use with Duplicis, but not to redistribute; see [LICENSE](LICENSE).

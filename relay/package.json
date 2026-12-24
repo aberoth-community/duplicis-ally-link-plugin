@@ -15,5 +15,5 @@
     "typescript": "^6.0.3",
     "wrangler": "^4.70.0"
   },
-  "license": "LGPL-2.1-only"
+  "license": "SEE LICENSE IN ../LICENSE"
 }
