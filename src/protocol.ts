@@ -24,6 +24,7 @@ export type Realm =
   | 'arcane knowledge'
   | 'arcane power'
   | 'arcane life'
+  | 'arcane creation'
 
 export const realms: readonly Realm[] = [
   'white',
@@ -37,6 +38,7 @@ export const realms: readonly Realm[] = [
   'arcane knowledge',
   'arcane power',
   'arcane life',
+  'arcane creation',
 ]
 
 /** A known realm, or undefined for anything else, including `unknown`. */

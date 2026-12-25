@@ -1,6 +1,6 @@
 {
   "name": "@duplicis/plugin-ally-link",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Share your map, pings, detect readings, HP, boss kills and ally list with your alliance.",
   "type": "module",
   "main": "./dist/index.js",
